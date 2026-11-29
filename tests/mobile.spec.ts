@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Dash } from '../src/features/dashboard/types';
 import type { Workout } from '../src/features/workout/types';
 
@@ -569,4 +569,52 @@ test('provides an exact-size iPhone launch screen for every listed screen', asyn
   if (/iPhone/.test(await page.evaluate(() => navigator.userAgent))) {
     expect(links.filter(link => link.matches)).toHaveLength(1);
   }
+});
+
+// Drags a row by its handle until it passes the middle of the target row: with touch on Chromium, otherwise with the mouse.
+async function dragRow(page: Page, row: Locator, target: Locator, touch: boolean) {
+  const handle = row.locator('.sort-handle');
+  await handle.scrollIntoViewIfNeeded();
+  const grip = (await handle.boundingBox())!, from = (await row.boundingBox())!, to = (await target.boundingBox())!;
+  const middle = to.y + to.height / 2;
+  const distance = to.y > from.y ? middle - (from.y + from.height) + 8 : middle - from.y - 8;
+  const x = grip.x + grip.width / 2, startY = grip.y + grip.height / 2;
+  const ys = Array.from({ length: 13 }, (_, step) => startY + distance * step / 12);
+  if (!touch) {
+    await page.mouse.move(x, startY);
+    await page.mouse.down();
+    for (const y of ys) await page.mouse.move(x, y);
+    await page.mouse.up();
+    return;
+  }
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: startY }] });
+  for (const y of ys) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+test('drags exercises into a new order in the workout overview and the day builder', async ({ page, browserName }) => {
+  const touch = browserName === 'chromium';
+  const live = { ...workout, exercises: ['Squat', 'Bench', 'Row'].map((name, index) => ({ exercise_id: index + 1, name, sets: [{ weight: 60, reps: 8 }] })) };
+  const routine = { id: 3, folder_id: 2, name: 'Upper body', exercises: live.exercises.map(({ exercise_id, name }) => ({ exercise_id, name, planned_sets: 3, target_reps_min: 8, target_reps_max: 12, rest_seconds: 90 })) };
+  await page.route('**/api/v1/workouts/active', route => route.fulfill({ json: [live] }));
+  await page.route('**/api/v1/workouts/42', route => route.fulfill({ json: { ...live, ...route.request().postDataJSON() as object, revision: 2 } }));
+  await page.route('**/api/v1/folders', route => route.fulfill({ json: [{ id: 2, name: 'Strength', routines: [routine] }] }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Resume', exact: true }).tap();
+  await page.getByRole('button', { name: /Exercise 1 of 3/ }).tap();
+  const overview = page.getByRole('dialog', { name: 'Exercise overview' });
+  const rows = overview.locator('.session-overview-row');
+  await expect(rows.locator('b')).toHaveText(['Squat', 'Bench', 'Row']);
+  await dragRow(page, rows.first(), rows.last(), touch);
+  await expect(rows.locator('b')).toHaveText(['Bench', 'Row', 'Squat']);
+  await expect(overview.locator('[data-sorting], [data-sort-dragging]')).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Routines', exact: true }).tap();
+  await page.locator('.routine-day-open').filter({ hasText: 'Upper body' }).tap();
+  const builder = page.getByRole('dialog', { name: 'Routine editor' }).locator('[aria-label="Sets and reps"] [data-sort-item]');
+  await expect(builder.locator('b')).toHaveText(['Squat', 'Bench', 'Row']);
+  await dragRow(page, builder.nth(2), builder.nth(1), touch);
+  await expect(builder.locator('b')).toHaveText(['Squat', 'Row', 'Bench']);
 });

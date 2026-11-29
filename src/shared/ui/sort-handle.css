@@ -1,0 +1,13 @@
+.sort-handle{display:grid;place-items:center;flex:none;width:40px;min-height:44px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+/* Outranks the touch-screen button rule in styles/index.css, which would let the page scroll and cancel the drag. */
+[data-sort-item] .sort-handle{touch-action:none}
+.sort-handle:hover:not(:disabled){background:var(--accent-soft);color:var(--accent-dark)}
+.sort-handle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sort-handle:disabled{opacity:.35;cursor:default}
+[data-sorting]{-webkit-user-select:none;user-select:none}
+[data-sorting] .sort-handle{cursor:grabbing}
+[data-sorting]>[data-sort-item]{transition:transform .18s ease}
+[data-sorting]>[data-sort-item][data-sort-dragging]{position:relative;z-index:2;border-radius:10px;box-shadow:0 12px 30px #0000002e;transition:none}
+:where([data-sort-dragging]){background:var(--surface)}
+[data-sort-dragging] .sort-handle{background:var(--accent-soft);color:var(--accent-dark)}
+@media(prefers-reduced-motion:reduce){[data-sorting]>[data-sort-item]{transition:none}}

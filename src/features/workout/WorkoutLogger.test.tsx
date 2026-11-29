@@ -359,7 +359,7 @@ it('traps overview focus, dismisses with Escape and restores the selector', () =
     const close = screen.getByRole('button', {name:'Close exercise overview'});
     expect(document.activeElement).toBe(close);
     fireEvent.keyDown(close,{key:'Tab',shiftKey:true});
-    expect(document.activeElement).toBe(screen.getByRole('button', {name:'Move Row up'}));
+    expect(document.activeElement).toBe(screen.getByRole('button', {name: /03\s*Row/}));
     fireEvent.keyDown(document,{key:'Escape'});
     expect(document.activeElement).toBe(selector);
 });
@@ -605,9 +605,9 @@ it.each([
     fireEvent.click(screen.getByLabelText('Complete Bench set 1'));
     fireEvent.click(screen.getByRole('button', {name: /Rest 1:30/}));
     fireEvent.click(screen.getByRole('button', {name: /Exercise 2 of 3/}));
-    expect(screen.getByRole('button', {name: 'Move Squat up'})).toBeDisabled();
-    expect(screen.getByRole('button', {name: 'Move Row down'})).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', {name: 'Move ' + move + ' ' + direction}));
+    fireEvent.keyDown(screen.getByRole('button', {name: 'Reorder Squat'}), {key: 'ArrowUp'});
+    fireEvent.keyDown(screen.getByRole('button', {name: 'Reorder Row'}), {key: 'ArrowDown'});
+    fireEvent.keyDown(screen.getByRole('button', {name: 'Reorder ' + move}), {key: direction === 'up' ? 'ArrowUp' : 'ArrowDown'});
     expect(screen.getByRole('dialog', {name: 'Exercise overview'})).toBeTruthy();
     expect([...document.querySelectorAll('.session-overview-row b')].map(item => item.textContent)).toEqual(order);
     fireEvent.keyDown(document, {key: 'Escape'});
@@ -636,7 +636,7 @@ it('retains the exact selected entry when a session contains duplicate exercises
     render(<Harness/>);
     fireEvent.click(screen.getByRole('button', {name: /Exercise 2: Bench/}));
     fireEvent.click(screen.getByRole('button', {name: /Exercise 2 of 2/}));
-    fireEvent.click(screen.getAllByRole('button', {name: 'Move Bench up'})[1]);
+    fireEvent.keyDown(screen.getAllByRole('button', {name: 'Reorder Bench'})[1], {key: 'ArrowUp'});
     fireEvent.keyDown(document, {key: 'Escape'});
     expect(screen.getByText('Exercise 1 of 2')).toBeTruthy();
     expect(screen.getByLabelText('Bench set 1 weight in kg')).toHaveValue('50');

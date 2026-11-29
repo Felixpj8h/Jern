@@ -20,10 +20,13 @@ it.each(['.desktop-rest-builder', '[aria-label="Sets and reps"]', '[aria-label="
     'reorders from %s and saves the new order with every exercise target intact', async selector => {
         const { container } = render(<RoutineEditor {...props} routine={routine}/>);
         const list = within(container.querySelector<HTMLElement>(selector)!);
-        expect(list.getByRole('button', { name: 'Move Bench up' })).toBeDisabled();
-        expect(list.getByRole('button', { name: 'Move Curl down' })).toBeDisabled();
-        fireEvent.click(list.getByRole('button', { name: 'Move Row up' }));
-        fireEvent.click(list.getByRole('button', { name: 'Move Bench down' }));
+        fireEvent.keyDown(list.getByRole('button', { name: 'Reorder Bench' }), { key: 'ArrowUp' });
+        fireEvent.keyDown(list.getByRole('button', { name: 'Reorder Curl' }), { key: 'ArrowDown' });
+        fireEvent.keyDown(list.getByRole('button', { name: 'Reorder Row' }), { key: 'ArrowUp' });
+        const bench = list.getByRole('button', { name: 'Reorder Bench' });
+        bench.focus();
+        fireEvent.keyDown(bench, { key: 'ArrowDown' });
+        expect(bench).toHaveFocus();
         for (const view of ['.desktop-rest-builder', '[aria-label="Sets and reps"]', '[aria-label="Rest times"]']) {
             expect([...container.querySelectorAll(`${view} b`)].map(item => item.textContent)).toEqual(['Row', 'Curl', 'Bench']);
         }
@@ -38,21 +41,34 @@ it.each(['.desktop-rest-builder', '[aria-label="Sets and reps"]', '[aria-label="
 
 it('saves reordering of a planned workout only to its calendar occurrence', async () => {
     const { container } = render(<RoutineEditor {...props} routine={{ ...routine, scheduled_on: '2026-11-06' }}/>);
-    fireEvent.click(within(container.querySelector<HTMLElement>('.desktop-rest-builder')!).getByRole('button', { name: 'Move Row up' }));
+    fireEvent.keyDown(within(container.querySelector<HTMLElement>('.desktop-rest-builder')!).getByRole('button', { name: 'Reorder Row' }), { key: 'ArrowUp' });
     fireEvent.submit(screen.getByRole('dialog'));
     await waitFor(() => expect(props.done).toHaveBeenCalledOnce());
     expect(vi.mocked(api).mock.calls[0][0]).toBe('/calendar/2026-11-06/routine/7');
     expect(JSON.parse(vi.mocked(api).mock.calls[0][1]!.body as string).exercises.map((item: {exercise_id: number}) => item.exercise_id)).toEqual([2, 1, 3]);
 });
 
-it('hides order controls for read-only routines and a single exercise', () => {
+it('drags an exercise to a new position in the builder', () => {
+    const { container } = render(<RoutineEditor {...props} routine={routine}/>);
+    const rows = [...container.querySelectorAll<HTMLElement>('.desktop-rest-builder [data-sort-item]')];
+    rows.forEach((row, i) => { const top = 100 + i * 80; row.getBoundingClientRect = () => ({ top, bottom: top + 72, height: 72, left: 0, right: 600, width: 600, x: 0, y: top, toJSON: () => ({}) }); });
+    const handle = within(rows[0]).getByRole('button', { name: 'Reorder Bench' });
+    fireEvent.pointerDown(handle, { pointerId: 1, isPrimary: true, button: 0, clientY: 130 });
+    fireEvent.pointerMove(handle, { pointerId: 1, isPrimary: true, clientY: 230 });
+    fireEvent.pointerUp(handle, { pointerId: 1, isPrimary: true, clientY: 230 });
+    for (const view of ['.desktop-rest-builder', '[aria-label="Sets and reps"]', '[aria-label="Rest times"]']) {
+        expect([...container.querySelectorAll(`${view} b`)].map(item => item.textContent)).toEqual(['Row', 'Bench', 'Curl']);
+    }
+});
+
+it('hides drag handles for read-only routines and a single exercise', () => {
     const view = render(<RoutineEditor {...props} routine={routine} readOnly/>);
-    expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reorder / })).toBeNull();
     view.rerender(<RoutineEditor {...props} routine={routine}/>);
-    expect(screen.getAllByRole('button', { name: 'Move Row up' })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: 'Reorder Row' })).toHaveLength(3);
     view.unmount();
     render(<RoutineEditor {...props} routine={{ ...routine, exercises: routine.exercises.slice(0, 1) }}/>);
-    expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reorder / })).toBeNull();
 });
 
 it('sets a last-set type, keeps it on the last set when the count changes, and saves it', async () => {

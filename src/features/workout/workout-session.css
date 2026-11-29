@@ -139,12 +139,12 @@
 .workout-session .session-step-controls button.ready{background:var(--accent);color:var(--on-accent)}
 .workout-session .session-step-controls button:disabled{opacity:.4;cursor:default}
 .workout-session .session-overview-list{display:grid;gap:8px}
-.workout-session .session-overview-row{display:flex;gap:8px;align-items:center;padding-right:8px;border:1px solid var(--border);border-radius:10px;background:var(--soft)}
+.workout-session .session-overview-row{display:flex;align-items:center;border:1px solid var(--border);border-radius:10px;background:var(--soft)}
 .workout-session .session-overview-row:has([aria-current]){outline:2px solid var(--accent);outline-offset:-2px}
-.workout-session .session-overview-row>button{display:flex;flex:1;min-width:0;gap:12px;align-items:center;min-height:76px;padding:12px;border-radius:10px;background:transparent;color:var(--text);text-align:left}
-.workout-session .session-overview-row>button>span:nth-child(2){display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
-.workout-session .session-overview-row .exercise-order-controls{flex-direction:column;gap:2px;padding-block:4px}
-.workout-session .session-overview-row .exercise-order-controls>button:disabled{opacity:.35;cursor:default}
+.workout-session .session-overview-row>button:not(.sort-handle){display:flex;flex:1;min-width:0;gap:12px;align-items:center;min-height:76px;padding:12px;border-radius:10px;background:transparent;color:var(--text);text-align:left}
+.workout-session .session-overview-row>button:not(.sort-handle)>span:nth-child(2){display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.workout-session .session-overview-row>.sort-handle{margin-left:4px;cursor:grab}
+.workout-session .session-overview-row>.sort-handle+button{padding-left:4px}
 .workout-session .session-order-hint{margin:0 0 12px;color:var(--muted);font-size:12px}
 .workout-session .session-overview-list small{color:var(--muted);font-size:12px}
 .workout-session .session-overview-list .session-selected-label{color:var(--accent-dark);font-weight:700}

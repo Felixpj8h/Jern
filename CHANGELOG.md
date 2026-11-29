@@ -2,6 +2,7 @@
 
 ## 29 November 2026
 
+- Reorder exercises by drag and drop instead of the up and down arrows, in the workout day builder and the workout's Exercise overview. Drag the grip handle before an exercise by touch or mouse. Rows slide aside to show where it will land, and the list scrolls when you drag near its edge. Keyboard users can focus the handle and press the arrow keys. Unit tests and a Playwright test for phones cover reordering. This is local and has not been deployed.
 - Celebrate personal records in the Workout review. A **New personal records** list shows each record with its old value: an exercise's heaviest weight, its total volume across checked working sets, and the workout's total volume compared with earlier sessions of the same workout day. A new workout volume record turns the Volume lifted tile gold with a PR chip and a single shine. Ties and first sessions are not records, and edited past workouts show no records. Animation is off with reduced motion.
 - Add `GET /api/v1/workouts/{id}/volume-record`. It returns the best total volume among other completed sessions of the same routine, or of empty workouts with the same name. It is covered by the cross-account security test.
 
