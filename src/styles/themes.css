@@ -33,8 +33,6 @@
 }
 
 :root[data-palette] .app .primary { --primary-fill: var(--accent); color: var(--on-accent); }
-:root[data-palette] .app .routine-manager .head .primary,
-:root[data-palette] .app .routine-create button { color: var(--on-accent); }
 :root[data-palette] .app .dashboard-workspace .primary.dashboard-log { background: var(--accent); }
 :root[data-palette] .app .dashboard-workspace .primary.dashboard-log:hover {
   background: color-mix(in srgb, var(--accent) 88%, var(--text-primary));

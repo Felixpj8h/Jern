@@ -6,6 +6,7 @@ import { AI_OUTPUT_LENGTHS, type AccountSettingsController } from './useAccountS
 import { WeightGoalSettings } from './WeightGoalSettings';
 import { SETS_CHART_STYLES, setSetsChartStyle, useSetsChartStyle } from '../dashboard/muscles/setsChartPreference';
 import { WorkoutSettings } from './WorkoutSettings';
+import { InterfaceSizeSettings } from './InterfaceSizeSettings';
 import './settings.css';
 
 type Tab = 'ai' | 'goals' | 'workout' | 'dashboard' | 'themes';
@@ -85,6 +86,7 @@ export function Settings({ settings, theme }: { settings: AccountSettingsControl
                     <button type="button" aria-pressed={theme.defaultDark} className={theme.defaultDark ? 'active' : ''} onClick={() => theme.selectDefaultMode(true)}><MoonIcon/><span>Dark</span></button>
                 </div>
             </div>}
+            <InterfaceSizeSettings/>
         </div>}
         <button type="button" className="settings-sign-out" onClick={requestSignOut}>Sign out</button>
     </section>;

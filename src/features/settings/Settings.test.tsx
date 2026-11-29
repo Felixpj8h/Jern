@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../../shared/api/client';
 import { useApplicationTheme } from '../../shared/lib/theme';
@@ -181,5 +181,17 @@ it('switches the Sets by muscle chart between radar and bars on this device', as
     fireEvent.click(radio('Bars'));
     expect(radio('Bars').checked).toBe(true);
     expect(localStorage.getItem('workout-sets-chart')).toBe('bars');
+    expect(vi.mocked(api).mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+});
+
+it('saves an interface size for this screen without calling the server', async () => {
+    vi.mocked(api).mockResolvedValue({ ai_output_length: 'normal' });
+    render(<Harness/>);
+    fireEvent.click(screen.getByRole('tab', { name: 'Themes' }));
+    const sizes = screen.getByRole('radiogroup', { name: 'Interface size' });
+    expect((within(sizes).getByRole('radio', { name: 'Auto' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(sizes).getByRole('radio', { name: '110%' }));
+    expect((within(sizes).getByRole('radio', { name: '110%' }) as HTMLInputElement).checked).toBe(true);
+    expect(Object.values(JSON.parse(localStorage.getItem('ui-scale')!))).toEqual([1.1]);
     expect(vi.mocked(api).mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
 });

@@ -15,3 +15,28 @@
 .last-set-field:has(select:disabled){cursor:default;opacity:.7}
 @media(max-width:760px){.last-set-field{min-height:44px}}
 .last-set-field:not(.active) select{color:var(--muted);font-weight:700}
+
+/* Workout day builder type. The inputs sit inside their labels and would inherit the
+   labels' 10px monospace font, so they get their own size. */
+.routine-editor .builder-basics label,.routine-editor .add-exercise-label{gap:8px;margin-top:20px;font-size:12px}
+.routine-editor .builder-basics input,.routine-editor .builder-basics select,.routine-editor .add-exercise-label input{min-height:48px;padding:11px 14px;font-size:16px;font-weight:500;letter-spacing:0}
+.routine-editor .search button{padding:13px 14px;font-size:15px}
+.routine-editor .search small{font-size:13px}
+.routine-editor .rest-builder-head{padding:12px 14px;font-size:11px}
+.routine-editor .rest-builder-row b{font-size:15px}
+.routine-editor .rest-builder-row small{font-size:13px}
+.routine-editor .rest-builder-row input,.routine-editor .rest-builder-row select{font-size:15px}
+.routine-editor .builder-tip{margin-top:16px;padding:13px 15px;font-size:14px}
+.routine-editor .last-set-field>span{font-size:11px}
+.routine-editor .desktop-builder-save{min-height:50px;font-size:15px}
+.builder-empty{margin:0;padding:22px 14px;border-top:1px solid var(--border);color:var(--muted);font-size:14px}
+.mobile-builder-page>.builder-empty:first-child{border-top:0}
+@media(max-width:760px){
+.routine-editor .mobile-builder-head{font-size:11px}
+.routine-editor .mobile-builder-row b{font-size:15px}
+.routine-editor .mobile-builder-row small{font-size:12px}
+.routine-editor .mobile-builder-field{font-size:13px}
+.routine-editor .mobile-builder-row input,.routine-editor .mobile-builder-row select{font-size:16px}
+.routine-editor .mobile-builder-nav button{font-size:12px}
+.routine-editor .mobile-swipe-hint{font-size:13px}
+}

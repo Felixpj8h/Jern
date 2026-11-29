@@ -2,6 +2,10 @@
 
 ## 29 November 2026
 
+- Add Settings → Themes → **Interface size**. **Auto**, the default, keeps the current behavior and enlarges Jern to fill windows larger than 1440 × 810, about 178% on a 2560 × 1440 monitor. 90% to 175% sets a fixed size instead. The choice is saved for each screen on the device, so a laptop and an external monitor can use different sizes. Phone layouts are not affected, and a fixed size shrinks in narrow desktop windows so the desktop layout still fits. This change is local.
+- Restyle Routines to match the Log workout chooser: same header and type scale, text-link actions, flat folder sections, and **Day N** rows with striping and **Start →**. The folder chevron is now one icon that rotates when opened, instead of two text characters that looked different. This change is local.
+- Make the workout day builder readable: its inputs inherited the labels' 10px font and now use 16px, and the labels, column headers, exercise rows, tip, and save button are larger. An empty day says "No exercises yet" instead of showing only column headers. Option menu items are slightly larger. This change is local.
+- Stop blurring the page behind small dropdown menus (Routines, Calendar, History, the workout session, and the dashboard week picker). Dialogs and sheets still blur. This change is local.
 - Schedule a saved workout for the selected date using Calendar → Add workout. This change is local.
 - Blur the page slightly behind every popup instead of leaving it sharp: dialogs, sheets, the coach drawer, the More menu, the mobile weekly plan (which gains a backdrop), the mobile history session, and the option menus on Routines, Calendar, History, the workout session and the dashboard week picker. The page is still not dimmed. Native selects and the bodyweight chart's point editor are unchanged. This change is local.
 - Give every scroll area without its own scrollbar the app's thin accent scrollbar, including the page scrollbar, which follows the theme. Hidden scrollbars stay hidden. This change is local.

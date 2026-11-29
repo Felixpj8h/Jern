@@ -1,4 +1,4 @@
-import { viewportZoom } from './viewportUnits';
+import { readUiScale, subscribeUiScale, uiZoom } from './uiScale';
 
 /** Standardized CSS zoom scales lengths and viewport units together; older engines (Safari) do not. */
 function hasStandardZoom(): boolean {
@@ -16,14 +16,23 @@ function hasStandardZoom(): boolean {
   return plain.height > 0 && Math.abs(zoomed.width - plain.width * 2) < 0.5 && Math.abs(zoomed.height - plain.height * 2) < 1;
 }
 
-/** Scale the whole app uniformly on large screens so it keeps the reference proportions. */
+/** Calls back when the window moves to a screen with a different pixel ratio. */
+function watchPixelRatio(onChange: () => void) {
+  const query = window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`);
+  query?.addEventListener('change', () => { onChange(); watchPixelRatio(onChange); }, { once: true });
+}
+
+/**
+ * Zoom the whole app by the interface size chosen in Settings. Auto scales it uniformly on
+ * large screens so it keeps the reference proportions; a fixed size zooms by that amount.
+ */
 export function startViewportScale(): void {
   if (typeof window === 'undefined' || !document.body || !hasStandardZoom()) return;
   const root = document.documentElement;
   let frame = 0;
   const apply = () => {
     frame = 0;
-    const zoom = viewportZoom(window.innerWidth, window.innerHeight);
+    const zoom = uiZoom(readUiScale(), window.innerWidth, window.innerHeight);
     if (zoom === 1) {
       root.style.removeProperty('zoom');
       root.style.removeProperty('--app-zoom');
@@ -33,5 +42,7 @@ export function startViewportScale(): void {
     root.style.setProperty('--app-zoom', String(zoom));
   };
   apply();
-  window.addEventListener('resize', () => { if (!frame) frame = requestAnimationFrame(apply); });
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(apply); };
+  subscribeUiScale(schedule);
+  watchPixelRatio(schedule);
 }

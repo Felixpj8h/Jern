@@ -29,6 +29,9 @@
 .settings-theme-swatches[data-default-mode="dark"]{--palette-background:#111a14;--palette-sidebar:#19241c;--palette-accent:#8fc49a}
 .settings-theme-swatches[data-default-mode="light"]{--palette-background:#f3f5f0;--palette-sidebar:#e8eee8;--palette-accent:#5f936d}
 .settings-default-appearance{margin-top:18px;padding-top:18px;border-top:1px solid var(--border)}
+.settings-interface-size{margin-top:18px;padding-top:18px;border-top:1px solid var(--border)}
+.settings-interface-size p{max-width:440px}
+.settings-interface-size .settings-segmented{flex:none}
 .settings-status{margin:14px 0 0;color:var(--muted);font-size:12px}
 .settings-error{color:#c46f7e}
 .settings-error button{padding:0;margin-left:4px;background:transparent;color:var(--accent-dark);font-weight:800;text-decoration:underline}

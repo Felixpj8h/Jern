@@ -1,6 +1,3 @@
-.routine-manager{max-width:1120px}
-.routine-header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.routine-import{min-height:44px;padding:10px 15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:14px;font-weight:700}
 .workout-transfer{width:min(560px,calc(100vw - 32px));max-height:85dvh;overflow-y:auto}
 .workout-transfer .modal-head h2{font-size:26px}
 .workout-transfer p{line-height:1.5}
@@ -18,102 +15,87 @@
 .transfer-preview li{padding:6px 0;overflow-wrap:anywhere}
 .transfer-preview small{display:block;margin-top:4px;color:var(--muted)}
 .transfer-success{padding:12px 16px;border-radius:8px;background:var(--accent-soft);color:var(--accent-dark)}
-@media(max-width:760px){.routine-header-actions{justify-content:flex-end;gap:8px}.routine-import{font-size:12px;padding:9px 11px}.workout-transfer{padding:20px}}
-.routine-manager .head{align-items:center;margin-bottom:22px}
-.routine-manager .head h1{font-size:clamp(42px,4.5vw,62px)}
-.routine-manager .head>div>p:last-child{font-size:16px}
-.routine-manager .head .primary,.routine-create button,.routine-add-day,.routine-start{border-radius:8px;background:var(--accent);color:var(--on-accent);box-shadow:none;font-size:14px;font-weight:750}
-.app:not(.dark) .routine-manager .head .primary,.app:not(.dark) .routine-create button{color:#f7faf5}
-.routine-manager .head .primary{padding:13px 18px}
-.routine-manager .head .primary:hover,.routine-create button:hover,.routine-add-day:hover,.routine-start:hover{background:color-mix(in srgb,var(--accent) 82%,white);transform:none}
-.routine-create{display:grid;grid-template-columns:185px minmax(160px,1fr) auto;align-items:center;gap:12px;padding:0 0 20px;margin-bottom:16px;border-bottom:1px solid var(--border)}
-.routine-create label{font-size:14px;font-weight:700}
-.routine-create input{width:100%;min-height:44px;padding:9px 14px;border:1px solid var(--border);border-radius:7px;background:var(--field);color:var(--text);outline:none}
+@media(max-width:760px){.workout-transfer{padding:20px}}
+/* Routines page: mirrors the Log workout chooser (workout-chooser.css). */
+main.workspace:has(.routine-manager){height:auto;min-height:100dvh;overflow:visible;padding-top:clamp(38px,4vw,58px)!important;padding-bottom:80px!important}
+.routine-manager{max-width:1240px}
+.routine-manager .head{align-items:center;margin-bottom:24px}
+.routine-manager .head h1{font-size:clamp(36px,3.2vw,44px);font-weight:750;letter-spacing:-.045em;line-height:1.1}
+.routine-header-actions{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.routine-import,.routine-new-day,.routine-add-day,.routine-start{padding:9px 0;background:transparent;box-shadow:none;font-size:14px;font-weight:750;white-space:nowrap}
+.routine-import{color:var(--muted)}
+.routine-new-day,.routine-add-day,.routine-start{color:var(--accent-dark)}
+.routine-import:hover{color:var(--text)}
+.routine-import:hover,.routine-new-day:hover,.routine-add-day:hover{text-decoration:underline;transform:none}
+.routine-create{display:grid;grid-template-columns:auto minmax(160px,1fr) auto;align-items:center;gap:14px;padding:0 0 22px;border-bottom:1px solid var(--border)}
+.routine-create label{color:var(--muted);font-size:14px;font-weight:600}
+.routine-create input{width:100%;min-height:44px;padding:9px 14px;border:1px solid var(--border);border-radius:7px;background:color-mix(in srgb,var(--surface) 24%,transparent);color:var(--text);outline:none}
 .routine-create input:focus{border-color:var(--accent)}
-.routine-create button{min-height:44px;padding:0 17px}
+.routine-create button{min-height:44px;padding:0 18px;border:1px solid color-mix(in srgb,var(--accent) 22%,var(--border));border-radius:7px;background:color-mix(in srgb,var(--accent) 14%,var(--surface));color:var(--accent-dark);box-shadow:none;font-size:14px;font-weight:750}
+.routine-create button:hover{background:color-mix(in srgb,var(--accent) 22%,var(--surface));transform:none}
 .routine-folder-list{display:grid}
-.routine-group{border-bottom:1px solid var(--border)}
-.routine-group.open{margin-bottom:4px;border:1px solid var(--border);border-radius:7px;background:color-mix(in srgb,var(--surface) 72%,transparent)}
-.routine-group-head{display:flex;align-items:center;justify-content:space-between;min-height:66px;gap:10px;padding:0 18px}
-.routine-group.open .routine-group-head{border-bottom:1px solid var(--border)}
-.routine-folder-toggle{display:flex;align-items:center;gap:14px;min-width:0;flex:1;padding:12px 0;background:none;color:var(--text);text-align:left}
-.routine-folder-toggle:hover .routine-folder-title,.routine-day-open:hover strong{color:var(--accent-dark)}
-.folder-chevron{width:17px;color:var(--text);font-size:24px;line-height:1;text-align:center}
-.folder-icon{width:27px;height:27px;flex:none;color:var(--accent)}
-.routine-folder-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:18px;font-weight:750}
-.routine-folder-toggle small{flex:none;color:var(--muted);font-size:13px}
-.routine-group-actions,.routine-day-actions{display:flex;align-items:center;gap:12px;flex:none}
-.routine-add-day{min-height:38px;padding:0 14px;background:var(--accent-soft);color:var(--accent-dark)}
+.routine-group{padding-top:30px}
+.routine-group-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+.routine-folder-toggle{display:flex;align-items:center;gap:12px;min-width:0;flex:1;padding:4px 0;background:none;color:var(--text);text-align:left;box-shadow:none}
+.routine-folder-toggle:hover{transform:none}
+.routine-folder-toggle:hover .routine-folder-title{color:var(--accent-dark)}
+.folder-chevron{width:22px;height:22px;flex:none;color:var(--muted);transition:transform .15s ease}
+.routine-group.open .folder-chevron{transform:rotate(90deg)}
+.routine-folder-copy{display:grid;gap:5px;min-width:0}
+.routine-folder-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(22px,2vw,27px);font-weight:750;letter-spacing:-.045em;line-height:1.15;transition:color .15s ease}
+.routine-folder-toggle small{color:var(--muted);font-size:15px}
+.routine-group-actions,.routine-day-actions{display:flex;align-items:center;gap:14px;flex:none}
 .routine-menu{position:relative}
 .routine-menu summary{display:grid;width:34px;height:38px;place-items:center;border-radius:6px;color:var(--muted);cursor:pointer;font-size:22px;line-height:1;list-style:none}
 .routine-menu summary::-webkit-details-marker{display:none}
 .routine-menu summary:hover,.routine-menu[open] summary{background:var(--accent-soft);color:var(--text)}
 .routine-menu-panel{position:absolute;z-index:4;right:0;top:100%;min-width:150px;padding:5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:0 10px 26px var(--shadow)}
-.routine-menu-panel button{display:block;width:100%;padding:10px 11px;border-radius:5px;background:transparent;color:var(--text);text-align:left;font-size:13px}
+.routine-menu-panel button{display:block;width:100%;padding:11px 12px;border-radius:5px;background:transparent;color:var(--text);text-align:left;font-size:14px}
 .routine-menu-panel button:hover{background:var(--soft)}
 .routine-menu-panel .danger{color:#ce8c94}
-.routine-day-list{padding:0 22px 0 52px}
-.routine-day-row{display:flex;align-items:center;justify-content:space-between;min-height:68px;gap:14px;border-bottom:1px solid var(--border)}
-.routine-day-row:last-child{border-bottom:0}
-.routine-day-row:hover{background:color-mix(in srgb,var(--soft) 60%,transparent)}
-.routine-day-open{display:flex;align-items:center;gap:16px;min-width:0;flex:1;padding:10px 0;background:transparent;color:var(--text);text-align:left}
-.routine-day-open svg{width:22px;height:22px;flex:none;color:var(--muted)}
-.routine-day-open span{min-width:0}
-.routine-day-open strong,.routine-day-open small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.routine-day-open strong{font-size:15px;font-weight:750}
-.routine-day-open small{margin-top:3px;color:var(--muted);font-size:12px}
-.routine-start{min-width:72px;min-height:38px;padding:0 12px;background:var(--accent-soft);color:var(--accent-dark)}
-.routine-list-empty{padding:22px 0;color:var(--muted);font-size:13px}
+.routine-day-list{width:100%}
+.routine-day-row{display:flex;align-items:center;gap:16px;min-height:76px;padding:0 8px 0 16px;border-bottom:1px solid var(--border);transition:background-color .15s ease}
+.routine-day-row:nth-child(even){background:color-mix(in srgb,var(--accent) 4%,transparent)}
+.routine-day-row:hover{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.routine-day-open{display:grid;grid-template-columns:105px minmax(0,1fr);align-items:center;gap:20px;min-width:0;flex:1;padding:14px 0;background:transparent;color:var(--text);text-align:left;box-shadow:none}
+.routine-day-open:hover{transform:none}
+.routine-day-number{color:var(--muted);font-size:14px;font-weight:600}
+.routine-day-copy{display:grid;gap:4px;min-width:0}
+.routine-day-copy strong,.routine-day-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.routine-day-copy strong{font-size:17px;font-weight:700;letter-spacing:-.025em}
+.routine-day-copy small{color:var(--muted);font-size:14px}
+.routine-start{display:flex;align-items:center;gap:14px;font-size:15px}
+.routine-start span{font-size:21px;transition:transform .15s ease}
+.routine-start:hover span{transform:translateX(2px)}
+.routine-start:disabled span{transform:none}
+.routine-list-empty{padding:26px 10px;color:var(--muted);font-size:14px}
 @media(max-width:760px){
-.routine-manager .head{align-items:flex-start}
-.routine-manager .head h1{font-size:clamp(34px,9vw,46px)}
-.routine-manager .head .primary{min-height:44px}
-.routine-create{grid-template-columns:1fr auto;gap:9px}
-.routine-create label{grid-column:1/-1}
-.routine-create input{min-width:0;font-size:16px}
-.routine-group-head{padding:0 10px;min-height:60px}
-.routine-folder-toggle{gap:9px}
-.routine-folder-title{font-size:15px}
-.routine-folder-toggle small{font-size:11px}
-.folder-icon{width:22px;height:22px}
-.routine-group-actions,.routine-day-actions{gap:4px}
-.routine-add-day{padding:0 9px;font-size:12px}
-.routine-day-list{padding:0 10px 0 22px}
-.routine-day-row{min-height:68px}
-.routine-day-open{gap:10px}
-.routine-day-open strong{font-size:14px}
-.routine-day-open small{font-size:11px}
-.routine-start{min-width:58px;min-height:35px;font-size:12px}
-}
-@media(max-width:430px){
-.routine-manager .head .primary{font-size:12px;padding:9px 11px}
-.routine-folder-toggle small{display:none}
-.routine-create button{padding:0 11px;font-size:12px}
-}
-@media(max-width:760px){
+main.workspace:has(.routine-manager){padding:calc(var(--safe-area-top) + 24px) 16px var(--mobile-nav-height)!important}
 .routine-manager{width:100%;min-width:0}
-.routine-manager .head{gap:10px;margin-bottom:18px;padding-right:38px}
+.routine-manager .head{align-items:flex-start;gap:6px;margin-bottom:16px;padding-right:38px;text-align:left}
 .routine-manager .head h1{font-size:clamp(31px,8vw,38px);line-height:1.08}
-.routine-manager .head>div>p:last-child{font-size:14px;line-height:1.4}
-.routine-manager .head .primary{min-height:44px;padding:10px 14px;font-size:13px}
-.routine-create{padding-bottom:16px;margin-bottom:12px}
-.routine-create label{font-size:14px}
-.routine-create button{font-size:13px}
-.routine-group{min-width:0}
-.routine-group-head{min-width:0;gap:5px;padding:0 8px}
-.routine-folder-toggle{min-width:0;overflow:hidden;gap:7px}
-.routine-folder-title{flex:1 1 auto;font-size:14px}
+.routine-header-actions{gap:18px}
+.routine-import,.routine-new-day{min-height:42px;padding:7px 0;font-size:13px}
+.routine-create{grid-template-columns:1fr auto;gap:9px;padding-bottom:16px}
+.routine-create label{grid-column:1/-1;font-size:13px}
+.routine-create input{min-width:0;font-size:16px}
+.routine-create button{padding:0 13px;font-size:13px}
+.routine-group{min-width:0;padding-top:19px}
+.routine-group-head{min-width:0;gap:4px;padding-bottom:10px}
+.routine-folder-toggle{gap:8px;overflow:hidden}
+.folder-chevron{width:20px;height:20px}
+.routine-folder-copy{gap:2px}
+.routine-folder-title{font-size:clamp(20px,5.6vw,24px)}
+.routine-folder-toggle small{font-size:13px}
 .routine-group-actions{gap:2px}
-.routine-add-day{width:44px;min-width:44px;height:44px;padding:0;font-size:0}
-.routine-add-day::after{content:'+';font-size:20px}
+.routine-add-day{min-width:44px;min-height:44px;padding:0 6px;font-size:13px}
 .routine-menu summary{width:44px;height:44px}
-.routine-day-list{min-width:0;padding:0 8px}
-.routine-day-row{min-width:0;min-height:62px;gap:7px}
-.routine-day-open{min-width:0;overflow:hidden;gap:9px;padding:8px 0}
-.routine-day-open span{flex:1 1 auto;min-width:0}
-.routine-day-open svg{width:19px;height:19px}
-.routine-day-open strong{font-size:14px}
-.routine-day-open small{max-width:100%;font-size:11px}
-.routine-day-actions{gap:1px}
-.routine-start{min-width:50px;min-height:44px;padding:0 8px;font-size:11px}
+.routine-day-row{min-width:0;min-height:74px;gap:4px;padding:0 0 0 8px}
+.routine-day-open{grid-template-columns:minmax(0,1fr);gap:3px;padding:10px 0;overflow:hidden}
+.routine-day-number{font-size:12px}
+.routine-day-copy strong{font-size:16px}
+.routine-day-copy small{font-size:12px}
+.routine-day-actions{gap:0}
+.routine-start{justify-content:center;min-width:44px;min-height:44px;padding:0;font-size:0;gap:0}
+.routine-start span{font-size:24px}
 }
