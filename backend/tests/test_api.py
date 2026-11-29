@@ -1041,6 +1041,64 @@ def test_calendar_move_preserves_override_and_only_moves_one_occurrence():
     assert client.get("/api/v1/calendar?year=2026&month=9").json()["days"][-1]["routine_name"] == "Lighter day"
 
 
+def test_assign_calendar_workout_schedules_one_date_and_fills_cancelled_dates():
+    reset_db()
+    upper = client.post("/api/v1/routines", json={"name": "Upper"}).json()
+    lower = client.post("/api/v1/routines", json={"name": "Lower"}).json()
+    plan = client.post("/api/v1/calendar/plan", json={"name": "Week", "starts_on": "2026-09-01", "days": [
+        {"weekday": 2, "routine_id": upper["id"]},
+    ]}).json()
+    selected = "/api/v1/calendar/2026-10-01/workout"
+    lower_choice = {"routine_id": lower["id"]}
+    assert client.put(selected, json=lower_choice).json() == {"saved": True}
+    assert client.put(selected, json=lower_choice).json() == {"saved": True}
+    assert client.put(selected, json={"routine_id": upper["id"]}).status_code == 409
+
+    recurring = "/api/v1/calendar/2026-10-07"
+    assert client.put(f"{recurring}/workout", json=lower_choice).status_code == 409
+    assert client.delete(recurring).status_code == 200
+    assert client.put(f"{recurring}/workout", json=lower_choice).status_code == 200
+
+    month = client.get("/api/v1/calendar?year=2026&month=10", headers={"X-Jern-Today": "2026-10-01"}).json()
+    days = {day["date"]: day for day in month["days"]}
+    assert days["2026-10-01"]["status"] == "upcoming"
+    assert days["2026-10-01"]["routine_id"] == lower["id"]
+    assert days["2026-10-01"]["routine_override"] is None
+    assert days["2026-10-07"]["routine_id"] == lower["id"]
+    assert days["2026-10-08"]["status"] == "empty"
+    assert days["2026-10-14"]["routine_id"] == upper["id"]
+    assert month["plan"]["days"] == plan["days"]
+    assert client.get("/api/v1/workouts/active").json() == []
+
+
+def test_assign_calendar_workout_leaves_customized_and_logged_workouts_in_place():
+    reset_db()
+    routine = client.post("/api/v1/routines", json={"name": "Upper"}).json()
+    day = "2026-10-01"
+    assert client.put(f"/api/v1/calendar/{day}/routine/{routine['id']}", json={"name": "Lighter day"}).status_code == 200
+    assert client.put(f"/api/v1/calendar/{day}/workout", json={"routine_id": routine["id"]}).status_code == 409
+    logged = client.post("/api/v1/workouts", json={"name": "Logged", "performed_on": "2026-10-02", "exercises": []}).json()
+    assert client.put("/api/v1/calendar/2026-10-02/workout", json={"routine_id": routine["id"]}).status_code == 409
+
+    days = client.get("/api/v1/calendar?year=2026&month=10").json()["days"]
+    assert days[0]["routine_name"] == "Lighter day"
+    assert days[1]["workout_id"] == logged["id"]
+    assert days[1]["routine_id"] is None
+
+
+def test_assign_calendar_workout_on_date_left_by_deleted_routine():
+    reset_db()
+    routine = client.post("/api/v1/routines", json={"name": "Upper"}).json()
+    day = date(2026, 10, 1)
+    with main_module.SessionLocal() as db:
+        db.add(main_module.CalendarAssignment(day=day, routine_id=routine["id"] + 1))
+        db.commit()
+    month = "/api/v1/calendar?year=2026&month=10"
+    assert client.get(month).json()["days"][0]["status"] == "empty"
+    assert client.put(f"/api/v1/calendar/{day}/workout", json={"routine_id": routine["id"]}).status_code == 200
+    assert client.get(month).json()["days"][0]["routine_id"] == routine["id"]
+
+
 def test_calendar_move_completed_workout_preserves_log():
     reset_db()
     started_at = datetime(2026, 10, 1, 12)

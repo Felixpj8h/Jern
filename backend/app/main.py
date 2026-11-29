@@ -1846,6 +1846,10 @@ class CalendarMoveIn(BaseModel):
     workout_id: Optional[int] = Field(None, ge=1)
 
 
+class CalendarWorkoutIn(BaseModel):
+    routine_id: int = Field(ge=1)
+
+
 class CalendarLabelIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     color: Literal["rose", "amber", "sky", "violet", "mint", "slate"]
@@ -1924,12 +1928,47 @@ def clear_calendar_label(day: date, db: Session = Depends(get_db)):
     return {"saved": True, "deleted": True}
 
 
+_CANCELLED_CALENDAR_WORKOUT = json.dumps({"cancelled": True})
+
+
 def calendar_schedule(db, day):
     assignment = db.scalar(select(CalendarAssignment).where(CalendarAssignment.day == day))
     if assignment and assignment.routine is not None:
         return None if assignment.workout_override and json.loads(assignment.workout_override).get("cancelled") else assignment
     plan = db.scalar(select(WeeklyPlan).order_by(WeeklyPlan.id.desc()))
     return next((item for item in plan.days if item.weekday == day.weekday() and item.routine is not None), None) if plan and day >= plan.starts_on else None
+
+
+@app.put("/api/v1/calendar/{day}/workout")
+def assign_calendar_workout(day: date, payload: CalendarWorkoutIn, db: Session = Depends(get_db)):
+    if not 2000 <= day.year <= 2100:
+        raise HTTPException(422, "Choose a date between 2000 and 2100")
+    routine = db.get(Routine, payload.routine_id)
+    if routine is None:
+        raise HTTPException(404, "Routine not found")
+
+    occupied = "That day already has a workout. Choose an empty day."
+    completed_id = db.scalar(select(Workout.id).where(Workout.completed == True, Workout.performed_on == day).limit(1))
+    if completed_id is not None or isinstance(calendar_schedule(db, day), WeeklyPlanDay):
+        raise HTTPException(409, occupied)
+
+    insert = postgresql_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    statement = insert(CalendarAssignment).values(owner_email=routine.owner_email, day=day, routine_id=routine.id)
+    owned_routine_ids = select(Routine.id).where(Routine.owner_email == routine.owner_email)
+    # The calendar treats cancelled assignments and references to deleted routines as empty dates.
+    result = db.execute(statement.on_conflict_do_update(
+        index_elements=[CalendarAssignment.owner_email, CalendarAssignment.day],
+        set_={"routine_id": routine.id, "workout_override": None},
+        where=or_(
+            CalendarAssignment.workout_override == _CANCELLED_CALENDAR_WORKOUT,
+            CalendarAssignment.routine_id.not_in(owned_routine_ids),
+            and_(CalendarAssignment.routine_id == routine.id, CalendarAssignment.workout_override.is_(None)),
+        ),
+    ))
+    if result.rowcount == 0:
+        raise HTTPException(409, occupied)
+    db.commit()
+    return {"saved": True}
 
 
 @app.post("/api/v1/calendar/move")
@@ -1970,7 +2009,7 @@ def move_calendar_workout(payload: CalendarMoveIn, db: Session = Depends(get_db)
         if not source:
             source = CalendarAssignment(day=payload.source, routine_id=scheduled.routine_id)
             db.add(source)
-        source.workout_override = json.dumps({"cancelled": True})
+        source.workout_override = _CANCELLED_CALENDAR_WORKOUT
     db.commit()
     return {"saved": True}
 
@@ -1993,7 +2032,7 @@ def remove_calendar_workout(day: date, workout_id: Optional[int] = None, db: Ses
         if not assignment:
             assignment = CalendarAssignment(day=day, routine_id=scheduled.routine_id)
             db.add(assignment)
-        assignment.workout_override = json.dumps({"cancelled": True})
+        assignment.workout_override = _CANCELLED_CALENDAR_WORKOUT
     if workout:
         db.delete(workout)
     db.commit()

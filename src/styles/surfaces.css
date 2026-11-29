@@ -9,24 +9,51 @@
   }
 }
 
-/* Popups never dim or blur the page behind them. The backdrop layers stay in place
-   (they still catch taps to close), they are just transparent. */
+/* Popups never dim the page behind them; a slight blur sets them apart instead. The backdrop
+   layers still catch taps to close. Literal radii: older Safari ignores var() in backdrop-filter. */
 .back,
 .calendar-label-overlay,
+.calendar-label-picker-backdrop,
 .coach-drawer-backdrop,
 .coach-proposal-backdrop,
 .more-backdrop,
-.mobile-add-backdrop,
-.workout-session .session-search-backdrop {
+.week-planner-backdrop,
+.workout-session .session-search-backdrop,
+body.history-session-open .app::after {
   background: transparent !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  backdrop-filter: blur(4px) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
 }
 .health-dialog::backdrop {
   background: transparent !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
-body.history-session-open .app::after {
-  content: none !important;
+
+/* Menus and popovers with no backdrop element: while open, the wrapper (already positioned)
+   rises above the page and a fixed layer under its trigger and panel blurs the rest. The layer
+   ignores taps, so a tap outside still reaches the page and closes the menu as before. */
+details.routine-menu[open],
+.workout-session details.session-menu[open],
+.calendar-menu-wrap:has(> .calendar-menu),
+.history-menu-wrap:has(> .history-menu),
+.analysis-add-wrap:has(> .analysis-options),
+.week-selector:has(> .week-selector-panel) {
+  z-index: 30;
+}
+details.routine-menu[open]::before,
+.workout-session details.session-menu[open]::before,
+.calendar-menu-wrap:has(> .calendar-menu)::before,
+.history-menu-wrap:has(> .history-menu)::before,
+.analysis-add-wrap:has(> .analysis-options)::before,
+.week-selector:has(> .week-selector-panel)::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 /* Without the dimming, popups carry their own edge and shadow so they still read as layers. */

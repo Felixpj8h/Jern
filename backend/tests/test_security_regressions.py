@@ -333,6 +333,7 @@ def test_one_account_cannot_read_or_change_another_accounts_data(secure_app, mon
         ("PUT", "/api/v1/calendar/{day}/label"): [("PUT", "/api/v1/calendar/2026-03-13/label", {"label_id": ids["label"]})],
         ("DELETE", "/api/v1/calendar/{day}/label"): [("DELETE", "/api/v1/calendar/2026-03-11/label", None)],
         ("DELETE", "/api/v1/calendar/{day}"): [("DELETE", "/api/v1/calendar/2026-03-12", None), ("DELETE", "/api/v1/calendar/2026-03-10", None)],
+        ("PUT", "/api/v1/calendar/{day}/workout"): [("PUT", "/api/v1/calendar/2026-03-14/workout", {"routine_id": ids["routine"]})],
         ("PUT", "/api/v1/calendar/{day}/routine/{routine_id}"): [("PUT", f"/api/v1/calendar/2026-03-14/routine/{ids['routine']}", {"name": "B planned", "exercises": [choice]})],
         ("GET", "/api/v1/exercises/{exercise_id}/progress"): [("GET", f"/api/v1/exercises/{ids['exercise']}/progress", None),
                                                               ("GET", f"/api/v1/exercises/{ids['custom']}/progress", None)],
@@ -358,6 +359,8 @@ def test_one_account_cannot_read_or_change_another_accounts_data(secure_app, mon
             response = b.request(method, path, json=body)
             assert response.status_code < 500, (method, path, response.text)
             if method == "GET" and not path.endswith(f"/exercises/{ids['exercise']}/progress"):
+                assert response.status_code == 404, (method, path, response.text)
+            if method == "PUT" and path.endswith("/workout"):
                 assert response.status_code == 404, (method, path, response.text)
             assert not any(marker in response.text for marker in A_MARKERS), (method, path, response.text)
         # Account B sees none of account A's records anywhere it can list them.

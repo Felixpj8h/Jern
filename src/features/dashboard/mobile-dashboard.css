@@ -6,6 +6,7 @@
   .recent-row>i{grid-column:3;grid-row:1/3}.dashboard-volume .muscle-card-head{align-items:center}.dashboard-volume .metric-toggle button{min-height:34px;padding-inline:9px}
   html:has(main.dashboard-workspace),body:has(main.dashboard-workspace),body:has(main.dashboard-workspace) #root,.app:has(main.dashboard-workspace){height:100%;overflow:hidden}
   .dashboard-workspace .dashboard-shell::-webkit-scrollbar{display:none}
+  .dashboard-overview-page,.dashboard-workspace .dashboard-analytics,.dashboard-workspace .dashboard-lower{scrollbar-width:none}
   .dashboard-overview-page::-webkit-scrollbar,.dashboard-workspace .dashboard-analytics::-webkit-scrollbar,.dashboard-workspace .dashboard-lower::-webkit-scrollbar{display:none}
   .dashboard-overview-page .head{margin-bottom:20px;display:flex;flex-direction:column;align-items:stretch;gap:14px;margin:0 0 18px}
   .mobile-dashboard-topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}

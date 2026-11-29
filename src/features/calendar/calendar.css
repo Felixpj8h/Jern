@@ -46,6 +46,53 @@
 .calendar-view-panel footer,.calendar-note-panel footer{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}.calendar-view-panel footer button,.calendar-note-panel footer button{min-height:44px;padding:9px 16px;border-radius:9px;background:var(--accent-soft);color:var(--accent-dark);font-weight:750}.calendar-note-panel footer .primary{background:var(--accent);color:var(--on-accent)}
 .calendar-note-panel textarea{width:100%;min-height:150px;margin-top:20px;padding:13px;border:1px solid var(--border);border-radius:9px;background:var(--field);color:var(--text);font:inherit;resize:vertical}
 @media(max-width:760px){.calendar-view-overlay,.calendar-note-overlay{padding:12px}.calendar-view-panel,.calendar-note-panel{max-height:calc(100dvh - 100px);padding:18px}.calendar-view-panel h2,.calendar-note-panel h2{font-size:23px}}
+.calendar-schedule-overlay {
+  z-index: 50;
+  align-items: center;
+  padding: 16px;
+}
+.calendar-schedule-panel {
+  width: min(420px, 100%);
+  max-height: calc(100dvh - 32px);
+  padding: 20px;
+  border-radius: 14px;
+  overscroll-behavior: contain;
+}
+.calendar-schedule-panel h2 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -.03em;
+}
+.calendar-schedule-panel p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.calendar-schedule-panel > p {
+  margin-top: 16px;
+}
+.calendar-schedule-panel [role="alert"] {
+  color: var(--negative, #b84d60);
+}
+.calendar-schedule-panel select {
+  min-height: 44px;
+  font-size: 16px;
+}
+.calendar-schedule-panel footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.calendar-schedule-panel footer button {
+  min-height: 44px;
+  padding-inline: 14px;
+}
+.calendar-schedule-panel button:disabled {
+  opacity: .5;
+  cursor: default;
+}
 .training-month{overflow:visible}
 .training-day:has(.training-note-indicator):hover,.training-day:has(.training-note-indicator):focus-within{z-index:5}
 .training-note-indicator,.training-detail-note-indicator{position:relative;cursor:pointer}
@@ -263,8 +310,11 @@ main.workspace:has(.training-calendar){height:100dvh;min-height:0;overflow:hidde
   .workspace .training-detail .calendar-label-control>label,.workspace .training-detail .calendar-label-control>span:first-child{color:var(--text-secondary);font-size:13px;font-weight:600}
   .workspace .training-detail .calendar-label-control :is(select,button){height:40px!important;min-height:40px!important;font-size:13.5px!important}
 }
-/* Mobile weekly plan: a bottom sheet above the nav bar, one row per day. */
+/* Mobile weekly plan: a bottom sheet above the nav bar, one row per day. Its backdrop blurs the
+   page and catches taps that close the sheet; on desktop the plan is an inline panel. */
+.week-planner-backdrop{display:none}
 @media(max-width:760px){
+  .workspace .training-calendar .week-planner-backdrop{display:block;position:fixed;inset:0 0 var(--mobile-nav-height);z-index:34}
   .workspace .calendar-move-status{margin:0 0 10px;font-size:13px}
   .workspace .training-calendar .week-planner{position:fixed!important;top:auto!important;right:0!important;bottom:var(--mobile-nav-height)!important;left:0!important;z-index:35;display:flex;flex-direction:column;gap:12px;max-width:none;max-height:calc(100dvh - var(--mobile-nav-height) - var(--safe-area-top) - 24px)!important;margin:0!important;padding:14px 16px 18px!important;overflow-y:auto;overscroll-behavior:contain;border:0!important;border-top:1px solid var(--border-subtle)!important;border-radius:18px 18px 0 0!important;background:var(--surface)!important;box-shadow:0 -16px 40px rgba(0,0,0,.35)!important}
   .workspace .training-calendar .week-planner-head{display:flex;align-items:center;justify-content:space-between}

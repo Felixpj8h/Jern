@@ -1,5 +1,6 @@
 // Keep this order: later styles intentionally override earlier rules.
 import '../styles/base.css';
+import '../styles/scrollbars.css';
 import '../features/routines/routine.css';
 import '../features/workout/logger.css';
 import '../styles/motion.css';

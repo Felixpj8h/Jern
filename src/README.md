@@ -41,5 +41,6 @@ Dedicated feature styles live beside their components. `app/styles.ts` imports
 the shared and feature styles in their established order because later rules
 override earlier ones. `styles/base.css` contains the existing shared theme,
 layout, and legacy cross-feature rules; keep cascade changes separate from file
-organization. Dashboard touch handling lives in `features/dashboard/touch.ts`
+organization. `styles/scrollbars.css` sets the default scrollbar for every scroll
+area, and `styles/surfaces.css` (loaded last) blurs the page behind popups. Dashboard touch handling lives in `features/dashboard/touch.ts`
 and is registered by `main.tsx` at browser bootstrap.

@@ -2,6 +2,9 @@
 
 ## 29 November 2026
 
+- Schedule a saved workout for the selected date using Calendar → Add workout. This change is local.
+- Blur the page slightly behind every popup instead of leaving it sharp: dialogs, sheets, the coach drawer, the More menu, the mobile weekly plan (which gains a backdrop), the mobile history session, and the option menus on Routines, Calendar, History, the workout session and the dashboard week picker. The page is still not dimmed. Native selects and the bodyweight chart's point editor are unchanged. This change is local.
+- Give every scroll area without its own scrollbar the app's thin accent scrollbar, including the page scrollbar, which follows the theme. Hidden scrollbars stay hidden. This change is local.
 - Fix autosave and finish conflicts when SQLite reuses a canceled workout ID. Reopening an affected draft keeps its logged sets and repairs its save revision. This fix is local.
 - Show compact up and down arrows below Last time in active workouts. Recent working weights, reps, and RPE guide each suggestion. Tap the recommended weight to update eligible sets. The feature is local.
 - Reorder exercises by drag and drop instead of the up and down arrows, in the workout day builder and the workout's Exercise overview. Drag the grip handle before an exercise by touch or mouse. Rows slide aside to show where it will land, and the list scrolls when you drag near its edge. Keyboard users can focus the handle and press the arrow keys. Unit tests and a Playwright test for phones cover reordering. 
