@@ -452,6 +452,38 @@ it('hides the unchecked list when every set is checked', () => {
     fireEvent.click(screen.getByRole('button', {name:'Review workout'}));
     expect(screen.queryByRole('region', {name:'Unchecked exercises'})).toBeNull();
 });
+it('shows personal records in the review of a live workout only', async () => {
+    vi.mocked(api).mockImplementation(async path => {
+        if (path.endsWith('/exercise-progress')) return { 7: {
+            exercise: { id: 7, name: 'Squat', equipment: 'Barbell' }, personal_best_weight: 60, personal_best_1rm: 76,
+            sessions: [{ workout_id: 1, performed_on: '2026-10-10', workout_name: 'Legs', sets: [{ weight: 60, reps: 8 }], volume: 480, best_weight: 60, estimated_1rm: 76 }],
+        } };
+        if (path.startsWith('/workouts/42/volume-record')) return { best_volume: 400, performed_on: '2026-10-10', sessions: 1 };
+        return {};
+    });
+    const workout: Workout = { ...navigationWorkout, name: 'Legs', exercises: [{ cached_exercise_id: 7, name: 'Squat', sets: [
+        { weight: 62.5, reps: 8, completed: true }, { weight: 100, reps: 8, completed: false },
+    ] }] };
+    render(<WorkoutLogger {...props} workout={workout} editing={false}/>);
+    await waitFor(() => expect(vi.mocked(api).mock.calls.some(([path]) => path === '/workouts/42/volume-record?name=Legs')).toBe(true));
+    fireEvent.click(screen.getByRole('button', {name:'Review workout'}));
+    const records = await screen.findByRole('region', {name:'New personal records'});
+    expect(records).toHaveTextContent('3 new personal records');
+    expect(within(records).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+        'LegsWorkout volume500 kgwas 400 kg', 'SquatHeaviest weight62.5 kgwas 60 kg', 'SquatExercise volume500 kgwas 480 kg',
+    ]);
+    const volume = screen.getByText('Volume lifted');
+    expect(volume.parentElement).toHaveClass('record');
+    expect(volume).toHaveTextContent('Volume liftedPR');
+
+    cleanup(); vi.mocked(api).mockClear();
+    render(<WorkoutLogger {...props} workout={{ ...workout, completed: true }} editing/>);
+    await waitFor(() => expect(vi.mocked(api).mock.calls.some(([path]) => path.endsWith('/exercise-progress'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', {name:'Review workout'}));
+    expect(screen.queryByRole('region', {name:'New personal records'})).toBeNull();
+    expect(screen.getByText('Volume lifted').parentElement).not.toHaveClass('record');
+    expect(vi.mocked(api).mock.calls.some(([path]) => path.includes('/volume-record'))).toBe(false);
+});
 it('keeps statistics out of the exercise selector overview', () => {
     render(<NavigationHarness/>);
     fireEvent.click(screen.getByRole('button', {name:/Exercise 1 of 3/}));

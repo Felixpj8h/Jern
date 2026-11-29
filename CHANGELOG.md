@@ -1,5 +1,11 @@
 # Changelog
 
+## 29 November 2026
+
+- Celebrate personal records in the Workout review. A **New personal records** list shows each record with its old value: an exercise's heaviest weight, its total volume across checked working sets, and the workout's total volume compared with earlier sessions of the same workout day. A new workout volume record turns the Volume lifted tile gold with a PR chip and a single shine. Ties and first sessions are not records, and edited past workouts show no records. Animation is off with reduced motion.
+- Add `GET /api/v1/workouts/{id}/volume-record`. It returns the best total volume among other completed sessions of the same routine, or of empty workouts with the same name. It is covered by the cross-account security test.
+
+
 ## 28 November 2026
 
 - Add set types: AMRAP, to failure, and drop sets. In the workout day builder, a **Last set** picker sits beside each exercise's move arrows and sets how the last set is done; it stays on the last set when the set count changes. In a workout, tap a set's number to pick its type. History and the calendar label typed sets, and share links keep them.

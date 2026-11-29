@@ -12,6 +12,7 @@ import { moveItem } from '../../shared/lib/moveItem';
 import { useWorkoutPreferences } from './workoutPreferences';
 import { lastSessionSets, prefillFromLastSession } from './setPrefill';
 import { playRestAlert, primeRestAlert } from './restAlert';
+import { historyFor } from './personalRecords';
 
 // A rest that ended while the app was in the background is not announced late.
 const LATE_REST_ALERT_MS = 5000;
@@ -224,9 +225,25 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
         })();
         return () => controller.abort();
     }, [workout?.id, progressExerciseIds]);
-    const openExerciseId = openItem?.exercise_id ?? openItem?.cached_exercise_id;
-    const namedHistory = Object.values(progressByExercise).filter(progress => progress.exercise?.name.trim().toLowerCase() === openItem?.name.trim().toLowerCase());
-    const previous = (openExerciseId ? progressByExercise[openExerciseId] : namedHistory.length === 1 ? namedHistory[0] : null) ?? null;
+    const previous = historyFor(openItem, progressByExercise);
+    // The best other session of this workout day, for the review's volume record. An empty workout matches by name.
+    const volumeDayName = workout?.routine_id ? '' : workout?.name.trim() ?? '';
+    const workoutId = workout?.id;
+    const volumeKey = workoutId && !editing ? `${workoutId}:${workout?.routine_id ?? ''}:${volumeDayName}` : '';
+    const [volumeRecord, setVolumeRecord] = useState<{ key: string; best: number } | null>(null);
+    const bestWorkoutVolume = volumeKey && volumeRecord?.key === volumeKey ? volumeRecord.best : null;
+    useEffect(() => {
+        if (!volumeKey) return;
+        const controller = new AbortController();
+        // Waits for the name to settle while it is being typed.
+        const timer = setTimeout(() => {
+            const query = volumeDayName ? `?name=${encodeURIComponent(volumeDayName)}` : '';
+            api<{ best_volume?: number }>(`/workouts/${workoutId}/volume-record${query}`, { signal: controller.signal })
+                .then(record => { if (!controller.signal.aborted && typeof record?.best_volume === 'number') setVolumeRecord({ key: volumeKey, best: record.best_volume }); })
+                .catch(() => { /* The record is optional. */ });
+        }, 400);
+        return () => { clearTimeout(timer); controller.abort(); };
+    }, [volumeKey, workoutId, volumeDayName]);
     useEffect(() => {
         if (!editing || editId.current !== workout?.id) {
             editId.current = workout?.id;
@@ -438,7 +455,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
         } finally { endingSession.current = false; setPausing(false); setReloading(false); }
     };
     const remaining = restUntil ? Math.max(0, Math.ceil((restUntil - now) / 1000)) : 0;
-    return <WorkoutSessionView workout={workout} editing={editing} onChange={setWorkout} open={selectedIndex} onOpen={selectExercise} onMoveExercise={moveExercise} onRemoveExercise={removeExercise} previous={previous}
+    return <WorkoutSessionView workout={workout} editing={editing} onChange={setWorkout} open={selectedIndex} onOpen={selectExercise} onMoveExercise={moveExercise} onRemoveExercise={removeExercise} previous={previous} history={progressByExercise} bestWorkoutVolume={bestWorkoutVolume}
         onPair={(index) => { const id = crypto.randomUUID(); setWorkout({...workout, exercises: workout.exercises.map((item, i) => i === selectedIndex || i === index ? {...item, superset_id:id} : item)}); }}
         onFinish={() => void finishSession()} onPause={!editing && pause ? () => void pauseSession() : undefined}
         onCancel={!editing && cancel ? () => void cancelSession() : undefined} pausing={pausing} reloading={reloading} onReloadSaved={() => void reloadSavedWorkout()} error={pauseError || saveError}

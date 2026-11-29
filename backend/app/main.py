@@ -2157,6 +2157,31 @@ def workout_exercise_progress(workout_id: int, db: Session = Depends(get_db)):
     }
 
 
+def workout_volume(workout: Workout) -> float:
+    checked_only = tracks_completion(workout)
+    return sum(entry.weight * entry.reps for item in workout.exercises for entry in training_sets(item, checked_only))
+
+
+@app.get("/api/v1/workouts/{workout_id}/volume-record")
+def workout_volume_record(workout_id: int, name: Optional[str] = Query(None, max_length=120), db: Session = Depends(get_db)):
+    """Return the highest total volume among other completed sessions of the same workout day.
+
+    A routine workout is compared with that routine's sessions. An empty workout is
+    compared with empty workouts of the same name; `name` passes a name not yet saved.
+    """
+    current = db.get(Workout, workout_id)
+    if not current: raise HTTPException(404, "Workout not found")
+    query = select(Workout).where(Workout.completed == True, Workout.id != workout_id)
+    query = query.where(Workout.routine_id == current.routine_id if current.routine_id is not None else Workout.routine_id.is_(None))
+    workouts = db.scalars(query.options(selectinload(Workout.exercises).selectinload(WorkoutExercise.sets))).all()
+    if current.routine_id is None:
+        # Python compares names, since SQLite lowercases ASCII letters only.
+        key = (current.name if name is None else name).strip().lower()
+        workouts = [workout for workout in workouts if workout.name.strip().lower() == key]
+    best = max(((workout_volume(workout), workout) for workout in workouts), key=lambda row: row[0], default=None)
+    return {"best_volume": best[0] if best else 0, "performed_on": best[1].performed_on if best else None, "sessions": len(workouts)}
+
+
 @app.post("/api/v1/bodyweight")
 def save_weight(payload: WeightIn, db: Session = Depends(get_db)):
     entry = db.scalar(select(BodyweightEntry).where(BodyweightEntry.recorded_on == payload.recorded_on))

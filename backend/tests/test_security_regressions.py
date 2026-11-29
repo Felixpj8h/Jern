@@ -327,6 +327,7 @@ def test_one_account_cannot_read_or_change_another_accounts_data(secure_app, mon
                                                      ("PATCH", f"/api/v1/workouts/{completed['id']}", {**completed, "intent": "edit", "note": "Taken over"})],
         ("DELETE", "/api/v1/workouts/{workout_id}"): [("DELETE", f"/api/v1/workouts/{draft['id']}", None), ("DELETE", f"/api/v1/workouts/{completed['id']}", None)],
         ("GET", "/api/v1/workouts/{workout_id}/exercise-progress"): [("GET", f"/api/v1/workouts/{completed['id']}/exercise-progress", None)],
+        ("GET", "/api/v1/workouts/{workout_id}/volume-record"): [("GET", f"/api/v1/workouts/{completed['id']}/volume-record", None), ("GET", f"/api/v1/workouts/{draft['id']}/volume-record", None)],
         ("PATCH", "/api/v1/calendar/labels/{label_id}"): [("PATCH", f"/api/v1/calendar/labels/{ids['label']}", {"name": "Taken over", "color": "slate"})],
         ("DELETE", "/api/v1/calendar/labels/{label_id}"): [("DELETE", f"/api/v1/calendar/labels/{ids['label']}", None)],
         ("PUT", "/api/v1/calendar/{day}/label"): [("PUT", "/api/v1/calendar/2026-03-13/label", {"label_id": ids["label"]})],

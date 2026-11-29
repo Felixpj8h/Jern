@@ -390,6 +390,35 @@ def test_workout_progress_is_fetched_in_one_batch():
     assert [payload[str(exercise["id"])]["sessions"][0]["best_weight"] for exercise in exercises] == [40, 50]
 
 
+def test_volume_record_compares_the_same_workout_day_with_checked_sets():
+    reset_db()
+    exercise = client.get("/api/v1/exercises").json()[0]
+    folder = client.post("/api/v1/folders", json={"name": "Split"}).json()
+    push, legs = (client.post("/api/v1/routines", json={"name": name, "folder_id": folder["id"], "exercises": []}).json() for name in ("Push", "Legs"))
+
+    def finish(workout, sets, tracks=True):
+        body = {"revision": workout["revision"], "name": workout["name"], "performed_on": workout["performed_on"], "tracks_set_completion": tracks,
+                "exercises": [{"exercise_id": exercise["id"], "sets": sets}]}
+        assert client.put(f"/api/v1/workouts/{workout['id']}", json=body).status_code == 200
+
+    finish(client.post(f"/api/v1/routines/{push['id']}/start").json(), [
+        {"weight": 50, "reps": 10, "completed": True},
+        {"weight": 20, "reps": 10, "completed": True, "is_warmup": True},
+        {"weight": 200, "reps": 10, "completed": False},
+    ])
+    finish(client.post(f"/api/v1/routines/{legs['id']}/start").json(), [{"weight": 150, "reps": 10, "completed": True}])
+    current = client.post(f"/api/v1/routines/{push['id']}/start").json()
+    record = client.get(f"/api/v1/workouts/{current['id']}/volume-record").json()
+    assert record == {"best_volume": 500, "performed_on": current["performed_on"], "sessions": 1}
+
+    finish(client.post("/api/v1/workouts/draft", json={"name": "Ørken run"}).json(), [{"weight": 30, "reps": 10}], tracks=False)
+    adhoc = client.post("/api/v1/workouts/draft", json={"name": "Quick"}).json()
+    assert client.get(f"/api/v1/workouts/{adhoc['id']}/volume-record").json()["sessions"] == 0
+    renamed = client.get(f"/api/v1/workouts/{adhoc['id']}/volume-record", params={"name": " øRKEN RUN "}).json()
+    assert renamed["best_volume"] == 300
+    assert client.get("/api/v1/workouts/999999/volume-record").status_code == 404
+
+
 @pytest.mark.parametrize("method", ["patch", "put"])
 def test_saving_loaded_workout_preserves_history_across_routines(method):
     reset_db()

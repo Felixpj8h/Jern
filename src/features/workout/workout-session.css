@@ -175,6 +175,27 @@
 .workout-session .session-set-row.session-set-missing{animation:session-set-missing 1.6s ease-out}
 @keyframes session-set-missing{0%,40%{background:color-mix(in srgb,var(--negative,#c77f87) 18%,transparent)}100%{background:transparent}}
 @media (prefers-reduced-motion:reduce){.workout-session .session-set-row.session-set-missing{animation-duration:.01s}}
+/* Personal records: gold tile with one shine, a PR chip, and records that slide in one at a time. */
+.workout-session{--record:#94680a;--record-chip:#e2ad3f;--record-line:color-mix(in srgb,#d9a33a 70%,var(--border));--record-soft:color-mix(in srgb,#e2ad3f 12%,transparent);--record-shine:rgba(255,246,214,.75)}
+.app.dark .workout-session{--record:#f2c763;--record-chip:#f2c763;--record-line:color-mix(in srgb,#f2c763 50%,var(--border));--record-soft:color-mix(in srgb,#f2c763 9%,transparent);--record-shine:rgba(255,226,150,.2)}
+.workout-session .session-review-stats dl>div.record{position:relative;overflow:hidden;border-color:var(--record-line);background:linear-gradient(var(--record-soft),var(--record-soft)),var(--soft)}
+.workout-session .session-review-stats dl>div.record dd{color:var(--record)}
+.workout-session .session-review-stats dl>div.record::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 25%,var(--record-shine) 50%,transparent 75%);transform:translateX(-110%);animation:session-record-shine 1.1s .3s ease-in-out both;pointer-events:none}
+.workout-session .session-record-chip{display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:2px 6px;border-radius:999px;background:var(--record-chip);color:#2c1d00;font-size:10px;font-weight:800;letter-spacing:.04em;line-height:1.3;vertical-align:1px;animation:session-record-pop .45s .2s cubic-bezier(.3,1.6,.5,1) both}
+.workout-session .session-review-records{margin-bottom:18px;padding:14px;border:1px solid var(--record-line);border-radius:10px;background:var(--record-soft)}
+.workout-session .session-review-records h3{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:15px;color:var(--text)}
+.workout-session .session-review-records h3 svg{flex:none;color:var(--record)}
+.workout-session .session-review-records ul{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.workout-session .session-review-records li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);animation:session-record-in .35s calc(.35s + var(--record-index,0) * 90ms) ease-out both}
+.workout-session .session-review-records li>span{display:grid;gap:3px;min-width:0}
+.workout-session .session-review-records li>span:last-child{flex:none;text-align:right}
+.workout-session .session-review-records li b{overflow-wrap:anywhere}
+.workout-session .session-review-records li>span:last-child b{color:var(--record)}
+.workout-session .session-review-records li small{color:var(--muted);font-size:12px}
+@keyframes session-record-shine{to{transform:translateX(110%)}}
+@keyframes session-record-pop{from{opacity:0;transform:scale(.4)}}
+@keyframes session-record-in{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.workout-session .session-review-stats dl>div.record::after{display:none}.workout-session .session-record-chip,.workout-session .session-review-records li{animation:none}}
 .workout-session .session-review-finish{width:100%;min-height:48px;margin-top:16px;padding:12px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-weight:700}
 
 .workout-session .session-menu .session-remove-exercise{min-height:44px;border-top:1px solid var(--border);border-radius:0}

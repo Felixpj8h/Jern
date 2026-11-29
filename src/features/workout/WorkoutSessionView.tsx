@@ -1,5 +1,5 @@
 import { DismissibleDetails } from '../../shared/ui/DismissibleDetails';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import type { Workout } from './types';
 import type { Exercise, ExerciseProgress } from '../exercises/types';
@@ -12,9 +12,11 @@ import { useWorkoutPreferences } from './workoutPreferences';
 import { matchFirstSetWeight, nextSet } from './setPrefill';
 import { SET_TYPES, setTypeOf, setTypeTag, type SetType } from '../exercises/setTypes';
 import { applySuggestion, progressionSuggestion } from './progression';
+import { personalRecords, type PersonalRecord } from './personalRecords';
 import './workout-session.css';
 type Props = {
  workout: Workout; editing: boolean; onChange: (workout: Workout) => void; open: number; onOpen: (index: number) => void; onRemoveExercise: () => void; onPair: (index: number) => void; previous: ExerciseProgress | null;
+ history: Record<number, ExerciseProgress>; bestWorkoutVolume: number | null;
  onFinish: () => void; onPause?: () => void; onCancel?: () => void; pausing: boolean; reloading?: boolean; onReloadSaved?: () => void; error: string;
  restRemaining: number; onRest: (seconds: number) => void; onSkipRest: () => void;
  onMoveExercise: (from: number, to: number) => void;
@@ -22,12 +24,14 @@ type Props = {
  query: string; onQuery: (query: string) => void; results: Exercise[]; onChoose: (exercise: Exercise) => void; searchLoading: boolean; searchError: string;
 };
 const muscle = (value?: string | null) => (value ?? '').replace(/^(?:(?:Primary|Secondary):\s*)+/i, '').split(' · ')[0].trim();
+const RECORD_LABELS: Record<PersonalRecord['kind'], string> = { 'workout-volume': 'Workout volume', weight: 'Heaviest weight', volume: 'Exercise volume' };
+const RecordStar = ({ size }: { size: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="m12 2.8 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z"/></svg>;
 const progress = (item: Workout['exercises'][number]) => {
  const total = item.sets?.filter(set => !set.is_warmup).length ?? 0, checked = item.sets?.filter(set => set.completed && !set.is_warmup).length ?? 0;
  return { total, checked, label: total > 0 && checked === total ? 'Completed' : checked ? 'In progress' : 'Not started' };
 };
 export function WorkoutSessionView(p: Props) {
- const {workout, editing, onChange, open, onOpen, onMoveExercise, onRemoveExercise, onPair, previous, onFinish, onPause, onCancel, pausing, reloading, onReloadSaved, error, restRemaining, onRest, onSkipRest, searchOpen, substituteIndex, recentSubstitute, onRevert, supersetSearch, onOpenSearch, onCloseSearch, query, onQuery, results, onChoose, searchLoading, searchError} = p;
+ const {workout, editing, onChange, open, onOpen, onMoveExercise, onRemoveExercise, onPair, previous, history, bestWorkoutVolume, onFinish, onPause, onCancel, pausing, reloading, onReloadSaved, error, restRemaining, onRest, onSkipRest, searchOpen, substituteIndex, recentSubstitute, onRevert, supersetSearch, onOpenSearch, onCloseSearch, query, onQuery, results, onChoose, searchLoading, searchError} = p;
  const [overview, setOverview] = useState(false);
  const [review, setReview] = useState(false);
  const preferences = useWorkoutPreferences();
@@ -122,6 +126,9 @@ export function WorkoutSessionView(p: Props) {
  const totalVolume = checkedSets.reduce((sum, set) => sum + set.weight * set.reps, 0);
  const missing = workout.exercises.map((x,i) => ({index:i, name:x.name, ...progress(x)})).filter(x => x.checked < x.total);
  const formatStat = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+ // Records compare a live workout with history. An edited workout could be compared with later sessions.
+ const records = review && !editing ? personalRecords(workout, history, bestWorkoutVolume) : [];
+ const workoutRecord = records.some(record => record.kind === 'workout-volume');
  return <section className="workout-session" onFocusCapture={event => {
   const target = event.target;
   if (!window.matchMedia?.('(max-width: 760px)').matches && !dialog.current?.contains(target) && target.matches('input:not([type="checkbox"]), textarea')) {
@@ -172,9 +179,12 @@ export function WorkoutSessionView(p: Props) {
     <div><dt>Exercises completed</dt><dd>{completed} / {workout.exercises.length}</dd></div>
     <div><dt>Sets completed</dt><dd>{checked} / {total}</dd></div>
     <div><dt>Total reps</dt><dd>{formatStat(totalReps)}</dd></div>
-    <div><dt>Volume lifted</dt><dd>{formatStat(totalVolume)} <small>kg</small></dd></div>
+    <div className={workoutRecord ? 'record' : undefined}><dt>Volume lifted{workoutRecord && <span className="session-record-chip"><RecordStar size={10}/>PR</span>}</dt><dd>{formatStat(totalVolume)} <small>kg</small></dd></div>
    </dl>
    <p>Reps and volume include checked sets only.</p>
+  </section>}{records.length > 0 && <section className="session-review-records" aria-label="New personal records">
+   <h3><RecordStar size={18}/>{records.length === 1 ? '1 new personal record' : `${records.length} new personal records`}</h3>
+   <ul>{records.map((record, i) => <li key={`${record.kind}-${i}`} style={{'--record-index': i} as CSSProperties}><span><b>{record.name}</b><small>{RECORD_LABELS[record.kind]}</small></span><span><b>{formatStat(record.value)} kg</b><small>was {formatStat(record.previous)} kg</small></span></li>)}</ul>
   </section>}{review && missing.length > 0 && <section className="session-review-missing" aria-label="Unchecked exercises">
    <h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>{missing.length === 1 ? '1 exercise has' : `${missing.length} exercises have`} unchecked sets</h3>
    <p>Tap an exercise to jump to the first set without a check mark.</p>
