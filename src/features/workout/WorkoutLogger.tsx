@@ -3,7 +3,7 @@ import type { Folder, Routine } from '../routines/types';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { Exercise, ExerciseProgress } from '../exercises/types';
 import { api, API } from '../../shared/api/client';
-import { ACTIVE_WORKOUT_KEY, isSameExercise, lastSubstituteFor, rememberSubstituteFor, withCleanMuscleLabels, workoutWriterId } from './session';
+import { ACTIVE_WORKOUT_KEY, isSameExercise, lastSubstituteFor, rememberSubstituteFor, withCleanMuscleLabels, workoutSessionKey, workoutWriterId } from './session';
 import { WorkoutSessionView } from './WorkoutSessionView';
 import { authHeaders, accountKey, sessionGeneration, sessionIsCurrent } from '../auth/auth';
 import { routineMuscles } from '../routines/routineMuscles';
@@ -35,17 +35,18 @@ function storeRestDeadline(key: string | null, end: number | null) {
     } catch { /* The in-memory timer still works. */ }
 }
 
-export function WorkoutLogger({ workout, folders, active, start, startAdHoc, setWorkout, editing, finish, saveEdit, cancel, pause, onRevision, acknowledgedRevision }: { acknowledgedRevision?: number; onRevision?: (id: number, revision: number) => void; workout: Workout | null; folders: Folder[]; active: Workout[]; start: (r: Routine) => void; startAdHoc: () => Promise<void>; setWorkout: (x: Workout) => void; editing: boolean; finish: (x: Workout) => Promise<void>; saveEdit: (x: Workout) => Promise<void>; cancel?: (x: Workout) => Promise<void>; pause?: (x: Workout) => Promise<void> }) {
+export function WorkoutLogger({ workout, folders, active, start, startAdHoc, setWorkout, editing, finish, saveEdit, cancel, pause, onRevision, acknowledgedRevision }: { acknowledgedRevision?: number; onRevision?: (key: string, revision: number, source?: 'reload') => void; workout: Workout | null; folders: Folder[]; active: Workout[]; start: (r: Routine) => void; startAdHoc: () => Promise<void>; setWorkout: (x: Workout) => void; editing: boolean; finish: (x: Workout) => Promise<void>; saveEdit: (x: Workout) => Promise<void>; cancel?: (x: Workout) => Promise<void>; pause?: (x: Workout) => Promise<void> }) {
     const generation = useRef(sessionGeneration());
+    const workoutKey = workout?.id ? workoutSessionKey(workout) : undefined;
     const revision = useRef(Math.max(workout?.revision ?? 0, acknowledgedRevision ?? 0) || undefined);
-    const revisionWorkoutId = useRef(workout?.id);
+    const revisionWorkoutKey = useRef(workoutKey);
     useEffect(() => {
         const known = Math.max(workout?.revision ?? 0, acknowledgedRevision ?? 0);
         // A remounted editor can receive an older workout object after our own
         // successful save. Retain only revisions acknowledged for this workout.
-        revision.current = Math.max(known, revisionWorkoutId.current === workout?.id ? revision.current ?? 0 : 0) || undefined;
-        revisionWorkoutId.current = workout?.id;
-    }, [workout?.id, workout?.revision, acknowledgedRevision]);
+        revision.current = Math.max(known, revisionWorkoutKey.current === workoutKey ? revision.current ?? 0 : 0) || undefined;
+        revisionWorkoutKey.current = workoutKey;
+    }, [workoutKey, workout?.revision, acknowledgedRevision]);
     const restKey = !editing && workout?.id ? accountKey(`workout-rest:${workout.id}:${workout.started_at ?? workout.performed_on}`) : null;
     const previousRestKey = useRef(restKey);
     const [q, setQ] = useState(''), [results, setResults] = useState<Exercise[]>([]), [open, setOpen] = useState(0), [progressByExercise, setProgressByExercise] = useState<Record<number, ExerciseProgress>>({}), [restUntil, updateRestUntil] = useState(() => readRestDeadline(restKey)), [now, setNow] = useState(Date.now), [extraExerciseOpen, setExtraExerciseOpen] = useState(false);
@@ -60,7 +61,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
     const closeSearch = useCallback(() => { setSubstituteIndex(null); setSupersetSource(null); setQ(''); setResults([]); setExtraExerciseOpen(false); }, []);
     const latestWorkout = useRef(workout);
     const initialEdit = useRef(editing ? workout : null);
-    const editId = useRef(workout?.id);
+    const editKey = useRef(workoutKey);
     const preferences = useWorkoutPreferences();
     const preferencesRef = useRef(preferences);
     const setWorkoutRef = useRef(setWorkout);
@@ -78,12 +79,13 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
     };
     const save = useCallback(async (entry: Workout) => {
         if (!sessionIsCurrent(generation.current)) return;
-        const result = await api<Workout>(`/workouts/${entry.id}`, { method: 'PATCH', body: JSON.stringify({ ...entry, revision: revisionWorkoutId.current === entry.id ? revision.current : entry.revision, writer_id: workoutWriterId(), intent: editing ? 'edit' : 'draft' }) });
+        const key = workoutSessionKey(entry);
+        const result = await api<Workout>(`/workouts/${entry.id}`, { method: 'PATCH', body: JSON.stringify({ ...entry, revision: revisionWorkoutKey.current === key ? revision.current : entry.revision, writer_id: workoutWriterId(), intent: editing ? 'edit' : 'draft' }) });
         if (result?.revision && sessionIsCurrent(generation.current)) {
-            if (revisionWorkoutId.current === entry.id) revision.current = result.revision;
-            if (entry.id) onRevision?.(entry.id, result.revision);
+            if (revisionWorkoutKey.current === key) revision.current = result.revision;
+            onRevision?.(key, result.revision);
             const current = latestWorkout.current;
-            if (!editing && current?.id === entry.id) localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify({ ...current, revision: result.revision }));
+            if (!editing && current && workoutSessionKey(current) === key) localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify({ ...current, revision: result.revision }));
         }
     }, [editing, onRevision]);
     const pendingEdit = useRef<Workout | null>(null);
@@ -245,8 +247,8 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
         return () => { clearTimeout(timer); controller.abort(); };
     }, [volumeKey, workoutId, volumeDayName]);
     useEffect(() => {
-        if (!editing || editId.current !== workout?.id) {
-            editId.current = workout?.id;
+        if (!editing || editKey.current !== workoutKey) {
+            editKey.current = workoutKey;
             initialEdit.current = editing ? workout : null;
         }
         if (!workout?.id || endingSession.current || workout === reloadedWorkout.current || workout === initialEdit.current) return;
@@ -272,7 +274,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
             }).finally(() => { if (pendingSave.current === request) pendingSave.current = null; });
         }, 400);
         return () => clearTimeout(timer);
-    }, [workout, editing, pausing, save]);
+    }, [workout, workoutKey, editing, pausing, save]);
     useEffect(() => () => {
         const pending = pendingEdit.current;
         if (pending?.id && sessionIsCurrent(generation.current)) {
@@ -284,6 +286,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
         const saveBeforeSuspend = () => {
             const current = latestWorkout.current;
             if (!current?.id || endingSession.current || !sessionIsCurrent(generation.current) || current === initialEdit.current) return;
+            const key = workoutSessionKey(current);
             if (!editing && !current.completed) localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify({ ...current, revision: revision.current }));
             if (pendingSave.current) return;
             const body = JSON.stringify({ ...current, revision: revision.current, writer_id: workoutWriterId(), intent: editing ? "edit" : "draft" });
@@ -294,11 +297,11 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
                 const result = await response.json() as Workout;
                 if (!sessionIsCurrent(generation.current)) return;
                 if (result.revision) {
-                    if (revisionWorkoutId.current === current.id) revision.current = Math.max(revision.current ?? 0, result.revision);
-                    onRevision?.(current.id!, result.revision);
+                    if (revisionWorkoutKey.current === key) revision.current = Math.max(revision.current ?? 0, result.revision);
+                    onRevision?.(key, result.revision);
                 }
                 const latest = latestWorkout.current;
-                if (!editing && latest?.id === current.id) localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify({ ...latest, revision: revision.current }));
+                if (!editing && latest && workoutSessionKey(latest) === key) localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify({ ...latest, revision: revision.current }));
             });
             // visibilitychange and pagehide can fire together. Keepalive saves
             // share the same queue as autosave and finish/pause operations.
@@ -443,7 +446,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
             if (!saved) throw Error('This workout no longer exists.');
             const reloaded = withCleanMuscleLabels(saved);
             revision.current = reloaded.revision;
-            if (reloaded.revision) onRevision?.(current.id, reloaded.revision);
+            if (reloaded.revision) onRevision?.(workoutSessionKey(reloaded), reloaded.revision, 'reload');
             reloadedWorkout.current = reloaded;
             latestWorkout.current = reloaded;
             pendingEdit.current = null;

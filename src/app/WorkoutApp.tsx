@@ -4,7 +4,7 @@ import { useBackAction } from '../shared/lib/backNavigation';
 import type { UserProfile } from '../features/auth/profile';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { Workout } from '../features/workout/types';
-import { storedWorkout, ACTIVE_WORKOUT_KEY, optimisticWorkoutFromRoutine, workoutWriterId } from '../features/workout/session';
+import { storedWorkout, ACTIVE_WORKOUT_KEY, optimisticWorkoutFromRoutine, workoutSessionKey, workoutWriterId } from '../features/workout/session';
 import type { Page } from './types';
 import type { Dash, SavedWeight } from '../features/dashboard/types';
 import type { Folder, Routine } from '../features/routines/types';
@@ -34,9 +34,11 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     const [draftCheck, setDraftCheck] = useState<'checking' | 'failed' | 'ready'>(initialWorkout ? 'checking' : 'ready');
     const draftToVerify = useRef(initialWorkout);
     const generation = useRef(sessionGeneration());
-    const acknowledgedRevisions = useRef(new Map<number, number>());
-    const recordWorkoutRevision = useCallback((id: number, revision: number) => {
-        if (sessionIsCurrent(generation.current)) acknowledgedRevisions.current.set(id, Math.max(revision, acknowledgedRevisions.current.get(id) ?? 0));
+    const acknowledgedRevisions = useRef(new Map<string, number>());
+    const recordWorkoutRevision = useCallback((key: string, revision: number, source?: 'reload') => {
+        if (!sessionIsCurrent(generation.current)) return;
+        const previous = acknowledgedRevisions.current.get(key) ?? 0;
+        acknowledgedRevisions.current.set(key, source === 'reload' ? revision : Math.max(revision, previous));
     }, []);
     const [page, setPage] = useState<Page>(() => window.location.hash === '#health' ? 'health' : hasWorkoutLink() ? 'routines' : initialWorkout ? 'workout' : 'dashboard'), [dash, setDash] = useState<Dash | null>(null), [folders, setFolders] = useState<Folder[]>([]), [history, setHistory] = useState<Workout[]>([]), [historyLoaded, setHistoryLoaded] = useState(false), [active, setActive] = useState<Workout[]>([]), [calendarMonths, setCalendarMonths] = useState<Record<string, CalendarMonth>>({}), [loadErrors, setLoadErrors] = useState<Partial<Record<'dashboard' | 'folders' | 'history' | 'active' | 'calendar', string>>>({}), [workout, setWorkout] = useState<Workout | null>(null), [editing, setEditing] = useState(false);
     const theme = useApplicationTheme();
@@ -49,7 +51,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     const pendingWorkoutStart = useRef<Promise<Workout> | null>(null);
     const [startError, setStartError] = useState('');
     const dashboardRequest = useRef(0);
-    const cancelledWorkoutIds = useRef(new Set<number>());
+    const closedWorkouts = useRef(new Set<string>());
     const calendarMonthsRef = useRef<Record<string, CalendarMonth>>({});
     const setLoadError = (key: keyof typeof loadErrors, failed: boolean) => setLoadErrors(current => {
         const next = { ...current };
@@ -71,7 +73,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     const loadHistory = async () => { try { setHistory(await api<Workout[]>('/workouts')); setHistoryLoaded(true); setLoadError('history', false); } catch { setHistoryLoaded(true); setLoadError('history', true); } };
     const loadActive = async () => {
         try {
-            const items = (await api<Workout[]>('/workouts/active')).filter(item => !item.id || !cancelledWorkoutIds.current.has(item.id));
+            const items = (await api<Workout[]>('/workouts/active')).filter(item => !closedWorkouts.current.has(workoutSessionKey(item)));
             if (!sessionIsCurrent(generation.current)) return;
             setActive(items);
             setLoadError('active', false);
@@ -79,9 +81,20 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
             if (!cached) return;
             draftToVerify.current = null;
             const verified = items.find(item => item.id === cached.id);
-            // Keep the local revision so a change on another device is reported as a conflict.
-            if (verified) setWorkout(current => current ?? (cached.revision ? cached : verified));
-            else if (storedWorkout()?.id === cached.id) localStorage.removeItem(accountKey(ACTIVE_WORKOUT_KEY));
+            const cachedKey = workoutSessionKey(cached);
+            if (verified) {
+                let restored = verified;
+                if (workoutSessionKey(verified) === cachedKey) {
+                    // Before the first save, repair a revision inherited from a cancelled workout.
+                    // Keep the cached edits when the start times identify the same draft.
+                    if (cached.started_at && verified.revision === 1 && cached.revision !== 1) restored = { ...cached, revision: verified.revision };
+                    else if (cached.revision) restored = cached;
+                }
+                setWorkout(current => current ?? restored);
+            } else {
+                const stored = storedWorkout();
+                if (stored && workoutSessionKey(stored) === cachedKey) localStorage.removeItem(accountKey(ACTIVE_WORKOUT_KEY));
+            }
             setDraftCheck('ready');
         } catch {
             setLoadError('active', true);
@@ -143,18 +156,20 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     }, [loadCalendar]);
     useEffect(() => {
         if (!sessionIsCurrent(generation.current) || !workout?.id || workout.completed || editing) return;
-        const revision = Math.max(workout.revision ?? 0, acknowledgedRevisions.current.get(workout.id) ?? 0) || undefined;
+        const revision = Math.max(workout.revision ?? 0, acknowledgedRevisions.current.get(workoutSessionKey(workout)) ?? 0) || undefined;
         localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify({ ...workout, revision }));
     }, [workout, editing]);
     const checkedInitialWorkout = useRef(false);
     useEffect(() => {
         if (!historyLoaded || checkedInitialWorkout.current) return;
         checkedInitialWorkout.current = true;
-        if (!initialWorkout?.id || !history.some(item => item.id === initialWorkout.id && item.completed)) return;
-        cancelledWorkoutIds.current.add(initialWorkout.id);
+        if (!initialWorkout?.id) return;
+        const key = workoutSessionKey(initialWorkout);
+        if (!history.some(item => item.completed && workoutSessionKey(item) === key)) return;
+        closedWorkouts.current.add(key);
         const cached = storedWorkout();
-        if (cached?.id === initialWorkout.id) localStorage.removeItem(accountKey(ACTIVE_WORKOUT_KEY));
-        setWorkout(current => current && current.id === initialWorkout.id && !current.completed ? null : current);
+        if (cached && workoutSessionKey(cached) === key) localStorage.removeItem(accountKey(ACTIVE_WORKOUT_KEY));
+        setWorkout(current => current && workoutSessionKey(current) === key && !current.completed ? null : current);
     }, [historyLoaded, history, initialWorkout]);
     const startDraft = async (create: () => Promise<Workout>, provisional: Workout) => {
         if (pendingWorkoutStart.current || draftToVerify.current) {
@@ -173,6 +188,9 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
             const draft = await request;
             if (!sessionIsCurrent(generation.current)) return;
             if (!draft.id) throw Error('The server did not confirm the workout start.');
+            const key = workoutSessionKey(draft);
+            acknowledgedRevisions.current.delete(key);
+            closedWorkouts.current.delete(key);
             setStartError('');
             setActive(current => [draft, ...current.filter(entry => entry.id !== draft.id)]);
             setWorkout(current => isProvisional(current) && current ? {
@@ -197,7 +215,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     const resumableWorkout = workout && !workout.completed && !editing ? workout : active.find(entry => !entry.completed);
     const resumeWorkout = (entry: Workout) => {
         const cached = storedWorkout();
-        setWorkout(cached?.id === entry.id && cached ? cached : entry);
+        setWorkout(cached && workoutSessionKey(cached) === workoutSessionKey(entry) ? cached : entry);
         setEditing(false);
         setPage('workout');
     };
@@ -224,10 +242,10 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     const finish = async (entry: Workout) => {
         const wasEditing = editing;
         const started = entry.id ? null : await pendingWorkoutStart.current;
-        const persistedEntry = started ? { ...entry, id: started.id, revision: started.revision } : entry;
+        const persistedEntry = started ? { ...entry, id: started.id, revision: started.revision, started_at: started.started_at } : entry;
         if (!persistedEntry.id) throw new Error('The session has not started yet');
         await api(`/workouts/${persistedEntry.id}`, { method: wasEditing ? 'PATCH' : 'PUT', body: JSON.stringify({ ...persistedEntry, tracks_set_completion: !wasEditing || persistedEntry.tracks_set_completion, writer_id: workoutWriterId(), intent: wasEditing ? "edit" : "draft" }) });
-        cancelledWorkoutIds.current.add(persistedEntry.id);
+        closedWorkouts.current.add(workoutSessionKey(persistedEntry));
         setActive(current => current.filter(item => item.id !== persistedEntry.id));
         if (!wasEditing) localStorage.removeItem(accountKey(ACTIVE_WORKOUT_KEY));
         setWorkout(null);
@@ -238,10 +256,10 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     const cancelWorkout = async (entry: Workout) => {
         if (!window.confirm(`Cancel “${entry.name}”? All progress in this workout will be permanently deleted.`)) return;
         const started = entry.id ? null : await pendingWorkoutStart.current;
-        const persisted = started ? { ...entry, id: started.id } : entry;
+        const persisted = started ? { ...entry, id: started.id, started_at: started.started_at } : entry;
         if (!persisted.id) throw new Error('The session has not started yet');
         await api(`/workouts/${persisted.id}`, { method: 'DELETE' });
-        cancelledWorkoutIds.current.add(persisted.id);
+        closedWorkouts.current.add(workoutSessionKey(persisted));
         localStorage.removeItem(accountKey(ACTIVE_WORKOUT_KEY));
         localStorage.removeItem(accountKey(`workout-position:${persisted.id}`));
         setActive(current => current.filter(item => item.id !== persisted.id));
@@ -280,5 +298,5 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
             }
             throw error;
         }
-    }}/>} {page === 'health' && <Health askCoach={async prompt => { const id = await coach.create(); setPage('coach'); await coach.send(prompt, id); }}/>} {page === 'coach' && <Coach coach={coach} folders={folders} plan={calendarMonths[currentCalendarKey]?.plan ?? null}/>} {page === 'routines' && <Routines folders={folders} refresh={refreshRoutines} start={start} note={() => undefined}/>} {page === 'calendar' && <Calendar folders={folders} history={history} months={calendarMonths} loadMonth={loadCalendar} onWorkoutSaved={refreshWorkoutData} start={start} repeatWorkout={repeatWorkout}/>} {page === 'workout' && draftCheck !== 'ready' && <p role="status">{draftCheck === 'checking' ? 'Verifying your saved workout…' : 'Could not verify your saved workout. Your local changes are still here.'} {draftCheck === 'failed' && <button onClick={() => { setDraftCheck('checking'); void loadActive(); }}>Retry verification</button>}</p>} {page === 'workout' && draftCheck === 'ready' && <WorkoutLogger acknowledgedRevision={workout?.id ? acknowledgedRevisions.current.get(workout.id) : undefined} onRevision={recordWorkoutRevision} workout={workout} folders={folders} active={active} start={start} startAdHoc={startEmpty} setWorkout={setWorkout} editing={editing} finish={finish} saveEdit={finish} cancel={cancelWorkout} pause={pauseWorkout}/>} {page === 'settings' && <Settings settings={accountSettings} theme={theme}/>} {page === 'history' && <History data={history} edit={entry => { setEditing(Boolean(entry.completed)); setWorkout(entry); setPage('workout'); }} refresh={loadHistory} note={() => undefined} repeat={repeatWorkout}/>}</main><MobileNavigation page={page} setPage={setPage} dashboardPage={dashboardPage} setDashboardPage={setDashboardPage} dark={theme.dark} setDark={theme.selectDefaultMode} logWorkout={() => void logFromDashboard()} hasActiveSession={page !== 'workout' && Boolean(resumableWorkout)}/></div>;
+    }}/>} {page === 'health' && <Health askCoach={async prompt => { const id = await coach.create(); setPage('coach'); await coach.send(prompt, id); }}/>} {page === 'coach' && <Coach coach={coach} folders={folders} plan={calendarMonths[currentCalendarKey]?.plan ?? null}/>} {page === 'routines' && <Routines folders={folders} refresh={refreshRoutines} start={start} note={() => undefined}/>} {page === 'calendar' && <Calendar folders={folders} history={history} months={calendarMonths} loadMonth={loadCalendar} onWorkoutSaved={refreshWorkoutData} start={start} repeatWorkout={repeatWorkout}/>} {page === 'workout' && draftCheck !== 'ready' && <p role="status">{draftCheck === 'checking' ? 'Verifying your saved workout…' : 'Could not verify your saved workout. Your local changes are still here.'} {draftCheck === 'failed' && <button onClick={() => { setDraftCheck('checking'); void loadActive(); }}>Retry verification</button>}</p>} {page === 'workout' && draftCheck === 'ready' && <WorkoutLogger acknowledgedRevision={workout?.id ? acknowledgedRevisions.current.get(workoutSessionKey(workout)) : undefined} onRevision={recordWorkoutRevision} workout={workout} folders={folders} active={active} start={start} startAdHoc={startEmpty} setWorkout={setWorkout} editing={editing} finish={finish} saveEdit={finish} cancel={cancelWorkout} pause={pauseWorkout}/>} {page === 'settings' && <Settings settings={accountSettings} theme={theme}/>} {page === 'history' && <History data={history} edit={entry => { setEditing(Boolean(entry.completed)); setWorkout(entry); setPage('workout'); }} refresh={loadHistory} note={() => undefined} repeat={repeatWorkout}/>}</main><MobileNavigation page={page} setPage={setPage} dashboardPage={dashboardPage} setDashboardPage={setDashboardPage} dark={theme.dark} setDark={theme.selectDefaultMode} logWorkout={() => void logFromDashboard()} hasActiveSession={page !== 'workout' && Boolean(resumableWorkout)}/></div>;
 }

@@ -6,6 +6,7 @@ import { WorkoutApp } from './WorkoutApp';
 import { api } from '../shared/api/client';
 import { ACTIVE_WORKOUT_KEY } from '../features/workout/session';
 import type { Folder, Routine } from '../features/routines/types';
+import type { Workout } from '../features/workout/types';
 
 vi.mock('../shared/api/client', () => ({ api: vi.fn(), API: '/api/v1', pendingBackendWrites: 0, backendWriteFailed: false }));
 vi.mock('../features/coach/useCoachController', () => ({ useCoachController: () => ({ streaming: {} }) }));
@@ -163,6 +164,69 @@ it('keeps acknowledged revisions when navigating away and reopening the logger',
     fireEvent.change(await screen.findByRole('textbox', { name: 'Workout name' }), { target: { value: 'After returning' } });
     await waitFor(() => expect(serverRevision).toBe(3));
     expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('saves and finishes a new draft when its cancelled predecessor used the same ID', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const first = { ...cancellationWorkout, started_at: '2026-10-20T10:00:00Z', revision: 1 };
+    const next = { ...first, name: 'Workout', exercises: [], started_at: '2026-10-20T11:00:00Z' };
+    let server: Workout | null = first;
+    localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify(first));
+    vi.mocked(api).mockImplementation(async (path, options) => {
+        if (path === '/workouts/active') return server && !server.completed ? [server] : [];
+        if (path === '/workouts/draft') return (server = next);
+        if (path === '/workouts/42' && options?.method === 'DELETE') { server = null; return { deleted: true }; }
+        if (path === '/workouts/42' && (options?.method === 'PATCH' || options?.method === 'PUT')) {
+            const draft: Workout = JSON.parse(options.body as string);
+            const revision = server?.revision;
+            if (revision === undefined || draft.revision !== revision) throw Error('HTTP 409: This workout changed.');
+            return (server = { ...draft, revision: revision + 1, completed: options.method === 'PUT' });
+        }
+        return baseResponse(path);
+    });
+    render(<WorkoutApp user={athlete}/>);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Workout name' }), { target: { value: 'First draft' } });
+    await waitFor(() => expect(storedDraft()).toMatchObject({ name: 'First draft', revision: 2 }));
+    clickCancelWorkout();
+    fireEvent.click(await screen.findByRole('button', { name: 'Dashboard log workout' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Start empty/ }));
+    await waitFor(() => expect(storedDraft()).toMatchObject({ started_at: next.started_at, revision: 1 }));
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Workout name' }), { target: { value: 'Replacement draft' } });
+    await waitFor(() => expect(server).toMatchObject({ name: 'Replacement draft', revision: 2 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish workout ✓' }));
+    await screen.findByText('Dashboard content');
+    expect(server).toMatchObject({ name: 'Replacement draft', revision: 3, completed: true });
+    expect(storedDraft()).toBeNull();
+});
+
+it('recovers logged sets from a draft cached with the wrong revision before its first save', async () => {
+    const server = { ...cancellationWorkout, started_at: '2026-10-20T10:00:00Z', revision: 1 };
+    const local = { ...server, revision: 7, exercises: [{ ...server.exercises[0], sets: [{ weight: 30, reps: 9, completed: true }] }] };
+    localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify(local));
+    vi.mocked(api).mockImplementation(async (path, options) => {
+        if (path === '/workouts/active') return [server];
+        if (path === '/workouts/42' && options?.method === 'PATCH') {
+            const draft: Workout = JSON.parse(options.body as string);
+            if (draft.revision !== server.revision) throw Error('HTTP 409: This workout changed.');
+            return { ...draft, revision: 2 };
+        }
+        return baseResponse(path);
+    });
+    render(<WorkoutApp user={athlete}/>);
+    await waitFor(() => expect(storedDraft()).toMatchObject({ revision: 2, exercises: local.exercises }));
+    expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('loads the server draft if a cached draft belongs to a different workout with the same ID', async () => {
+    const server = { ...cancellationWorkout, started_at: '2026-10-20T11:00:00Z', revision: 1 };
+    const cached = { ...server, started_at: '2026-10-20T10:00:00Z', name: 'Cancelled draft' };
+    localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify(cached));
+    vi.mocked(api).mockImplementation(async path => path === '/workouts/active' ? [server] : baseResponse(path));
+    render(<WorkoutApp user={athlete}/>);
+    const name = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Workout name' });
+    expect(name.value).toBe(server.name);
+    expect(storedDraft()).toMatchObject({ started_at: server.started_at, name: server.name });
 });
 
 it('preserves local input at its original revision when the owned server draft changed', async () => {

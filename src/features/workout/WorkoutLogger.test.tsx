@@ -760,20 +760,42 @@ it('suggests adding weight after the top of the range and applies it', async () 
     let saved = ranged;
     render(<LiveHarness initial={ranged} onSave={next => { saved = next; }}/>);
     const note = await screen.findByRole('note', { name: 'Weight suggestion' });
-    expect(note).toHaveTextContent('Time to add weight');
-    expect(note).toHaveTextContent('Try 102.5 kg × 6.');
+    expect(note).toHaveTextContent('Raise weight');
+    expect(note).toHaveTextContent('Up to RPE 8 · Aim for 6 reps');
     fireEvent.click(within(note).getByRole('button', { name: 'Use 102.5 kg' }));
     expect(saved.exercises[0].sets?.map(set => set.weight)).toEqual([102.5, 102.5]);
     expect(screen.queryByRole('note', { name: 'Weight suggestion' })).toBeNull();
 });
 
-it('hides weight suggestions when they are turned off', async () => {
-    setWorkoutPreferences({ setPrefill: 'off', suggestIncrease: false });
+it('suggests going lighter after hard missed reps and only changes eligible set weights', async () => {
+    setWorkoutPreferences({ setPrefill: 'off' });
+    const sets = [
+        { weight: 50, reps: 6, is_warmup: true }, { weight: 100, reps: 5, completed: true },
+        { weight: 100, reps: 7 }, { weight: 0, reps: 6 }, { weight: 90, reps: 8 }, { weight: 80, reps: 8, set_type: 'drop' as const },
+    ];
+    const ranged: Workout = { ...liveSquat, exercises: [{ ...liveSquat.exercises[0], target_reps_min: 6, target_reps_max: 8, sets }] };
+    vi.mocked(api).mockImplementation(async path => path === '/workouts/42/exercise-progress'
+        ? { 7: { exercise: { id: 7, name: 'Squat', equipment: 'Barbell' }, sessions: [{ performed_on: '2026-11-20', sets: [{ weight: 100, reps: 5, exertion: 9 }, { weight: 100, reps: 4, exertion: 9.5 }] }], personal_best_weight: 100, personal_best_1rm: 127 } }
+        : {});
+    let saved = ranged;
+    render(<LiveHarness initial={ranged} onSave={next => { saved = next; }}/>);
+    const note = await screen.findByRole('note', { name: 'Weight suggestion' });
+    expect(note).toHaveTextContent('Lower weight');
+    expect(note).toHaveTextContent('Under 6 reps on 2/2 sets at 100 kg · Up to RPE 9.5');
+    fireEvent.click(within(note).getByRole('button', { name: 'Use 97.5 kg' }));
+    expect(saved.exercises[0].sets).toEqual([sets[0], sets[1], { weight: 97.5, reps: 7 }, { weight: 97.5, reps: 6 }, sets[4], sets[5]]);
+    expect(screen.queryByRole('note', { name: 'Weight suggestion' })).toBeNull();
+});
+
+it.each([8, 5])('honors an earlier weight suggestion opt-out with %i reps in history', async reps => {
+    localStorage.setItem('workout-preferences', JSON.stringify({ setPrefill: 'off', suggestIncrease: false }));
     const ranged: Workout = { ...liveSquat, exercises: [{ ...liveSquat.exercises[0], target_reps_min: 6, target_reps_max: 8 }] };
     vi.mocked(api).mockImplementation(async path => path === '/workouts/42/exercise-progress'
-        ? { 7: { sessions: [{ performed_on: '2026-11-20', sets: [{ weight: 100, reps: 8 }] }], personal_best_weight: 100, personal_best_1rm: 127 } }
+        ? { 7: { sessions: [{ performed_on: '2026-11-20', sets: [{ weight: 50, reps, exertion: 9 }] }], personal_best_weight: 50, personal_best_1rm: 63 } }
         : {});
     render(<LiveHarness initial={ranged}/>);
-    expect(await screen.findByText(/100 kg × 8/)).toBeTruthy();
+    expect(await screen.findByText(`50 kg × ${reps}`)).toBeTruthy();
     expect(screen.queryByRole('note', { name: 'Weight suggestion' })).toBeNull();
+    act(() => setWorkoutPreferences({ weightSuggestions: true }));
+    expect(screen.getByRole('note', { name: 'Weight suggestion' })).toBeTruthy();
 });

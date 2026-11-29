@@ -256,6 +256,36 @@ test('keeps the workout note and Save reachable with the keyboard open', async (
   await expect(note).toBeHidden();
 });
 
+test('keeps the weight suggestion and its action together on a narrow phone', async ({ page }) => {
+  const live = { ...workout, exercises: [{ ...workout.exercises[0], target_reps_min: 8, target_reps_max: 12 }] };
+  const recentSets = [{ weight: 60, reps: 5, exertion: 9 }, { weight: 60, reps: 6, exertion: 9.5 }];
+  await page.route('**/api/v1/workouts/active', route => route.fulfill({ json: [live] }));
+  await page.route('**/api/v1/workouts/42', route => route.fulfill({ json: { ...live, revision: 2 } }));
+  await page.route('**/api/v1/workouts/42/exercise-progress', route => route.fulfill({ json: {
+    1: {
+      exercise: { id: 1, name: 'Squat', equipment: 'Barbell' },
+      sessions: [{ performed_on: '2026-11-20', sets: recentSets }],
+      personal_best_weight: 60,
+      personal_best_1rm: 72,
+    },
+  } }));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Resume', exact: true }).tap();
+
+  const note = page.getByRole('note', { name: 'Weight suggestion' });
+  await expect(note).toContainText('Lower weight');
+  const action = note.getByRole('button', { name: 'Use 57.5 kg' });
+  const row = (await note.boundingBox())!;
+  const button = (await action.boundingBox())!;
+  expect(row.x + row.width).toBeLessThanOrEqual(320);
+  expect(button.width).toBeLessThan(row.width / 2);
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  await action.tap();
+  await expect(page.getByRole('textbox', { name: 'Squat set 1 weight in kg' })).toHaveValue('57.5');
+  await expect(note).toHaveCount(0);
+});
+
 test('keeps the Coach composer and Send button within the keyboard viewport', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Coach', exact: true }).tap();

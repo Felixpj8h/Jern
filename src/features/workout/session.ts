@@ -6,6 +6,10 @@ import type { Routine } from '../routines/types';
 import { today } from '../../shared/lib/format';
 
 export const ACTIVE_WORKOUT_KEY = 'workout-active-session';
+
+// SQLite can reuse the latest workout ID after that workout is deleted.
+export const workoutSessionKey = (workout: Pick<Workout, 'id' | 'started_at'>) => `${workout.id}:${workout.started_at ?? ''}`;
+
 const WORKOUT_WRITER_KEY = 'workout-writer';
 let fallbackWriterId = '';
 

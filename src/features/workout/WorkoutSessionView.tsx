@@ -9,7 +9,7 @@ import { useBackAction } from '../../shared/lib/backNavigation';
 import { WeightInput } from './WeightInput';
 import { SortHandle } from '../../shared/ui/SortHandle';
 import { useWorkoutPreferences } from './workoutPreferences';
-import { matchFirstSetWeight, nextSet } from './setPrefill';
+import { lastWeightedSession, matchFirstSetWeight, nextSet } from './setPrefill';
 import { SET_TYPES, setTypeOf, setTypeTag, type SetType } from '../exercises/setTypes';
 import { applySuggestion, progressionSuggestion } from './progression';
 import { personalRecords, type PersonalRecord } from './personalRecords';
@@ -25,6 +25,7 @@ type Props = {
 };
 const muscle = (value?: string | null) => (value ?? '').replace(/^(?:(?:Primary|Secondary):\s*)+/i, '').split(' · ')[0].trim();
 const RECORD_LABELS: Record<PersonalRecord['kind'], string> = { 'workout-volume': 'Workout volume', weight: 'Heaviest weight', volume: 'Exercise volume' };
+const PROGRESSION_LABELS = { increase: 'Raise weight', consider: 'Consider raising weight', decrease: 'Lower weight' };
 const RecordStar = ({ size }: { size: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="m12 2.8 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z"/></svg>;
 const progress = (item: Workout['exercises'][number]) => {
  const total = item.sets?.filter(set => !set.is_warmup).length ?? 0, checked = item.sets?.filter(set => set.completed && !set.is_warmup).length ?? 0;
@@ -106,7 +107,7 @@ export function WorkoutSessionView(p: Props) {
  const update = (index: number, patch: Partial<Workout['exercises'][number]>) => onChange({...workout, exercises: workout.exercises.map((item, i) => i === index ? {...item, ...patch} : item)});
  const item = workout.exercises[open];
  const partnerIndex = item?.superset_id ? workout.exercises.findIndex((other, index) => index !== open && other.superset_id === item.superset_id) : -1;
- const suggestion = !editing && preferences.suggestIncrease ? progressionSuggestion(item, previous) : null;
+ const suggestion = !editing && preferences.weightSuggestions ? progressionSuggestion(item, previous) : null;
  const checkedWorkingSets = (sets: NonNullable<typeof item>['sets']) => sets?.filter(set => set.completed && !set.is_warmup).length ?? 0;
  // Checking a working set starts the rest. In a superset, rest starts once both exercises have finished the round.
  // A drop set follows its set without rest, so the timer waits for the last set of the drop chain.
@@ -116,7 +117,7 @@ export function WorkoutSessionView(p: Props) {
   if (partnerIndex >= 0 && checkedWorkingSets(workout.exercises[partnerIndex].sets) < checkedWorkingSets(sets)) return;
   onRest(seconds);
  };
- const lastSession = previous?.sessions.find(session => session.sets.some(set => set.weight > 0));
+ const lastSession = lastWeightedSession(previous?.sessions);
  const lastSets = lastSession?.sets ?? [];
  const lastTime = lastSets.length && lastSets.every(set => set.weight === lastSets[0].weight) ? `${lastSets[0].weight} kg × ${lastSets.map(set => set.reps).join(', ')}` : lastSets.map(set => `${set.weight} kg × ${set.reps}`).join(' · ');
  const completed = workout.exercises.filter(x => progress(x).label === 'Completed').length;
@@ -161,9 +162,12 @@ export function WorkoutSessionView(p: Props) {
    </button>}
   </div>
   {suggestion && <div className={`session-progression ${suggestion.level}`} role="note" aria-label="Weight suggestion">
-   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
-   <span><b>{suggestion.level === 'increase' ? 'Time to add weight' : 'You could add weight'}</b><small>{suggestion.reason} Try {suggestion.weight} kg{suggestion.reps ? ` × ${suggestion.reps}` : ''}{suggestion.level === 'consider' ? `, or stay at ${suggestion.from} kg.` : '.'}</small></span>
-   <button type="button" onClick={() => update(open,{sets:applySuggestion(item.sets ?? [], suggestion)})}>Use {suggestion.weight} kg</button>
+   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={suggestion.level === 'decrease' ? 'M12 5v14m-6-6 6 6 6-6' : 'M12 19V5m-6 6 6-6 6 6'}/></svg>
+   <span>
+    <b>{PROGRESSION_LABELS[suggestion.level]}</b>
+    <small>{suggestion.reason}{suggestion.reps ? ` · Aim for ${suggestion.reps} reps` : ''}</small>
+   </span>
+   <button type="button" disabled={pausing} onClick={() => update(open, { sets: applySuggestion(item.sets ?? [], suggestion) })}>Use {suggestion.weight} kg</button>
   </div>}
   <button type="button" className="session-add-warmup" onClick={() => {const sets = item.sets ?? []; const index = sets.findIndex(set => !set.is_warmup); update(open,{sets:[...sets.slice(0,index < 0 ? sets.length : index),{weight:0,reps:0,completed:false,is_warmup:true},...sets.slice(index < 0 ? sets.length : index)]});}}>＋ Add warm-up set</button>
   <div className="session-set-labels" aria-hidden="true"><span>SET</span><span>KG</span><span>REPS</span><span>RPE</span><span>✓</span></div>

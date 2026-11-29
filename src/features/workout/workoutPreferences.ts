@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react';
  * - last: empty working sets take the weights from the last session of that exercise.
  */
 export type SetPrefill = 'off' | 'first' | 'last';
-export type WorkoutPreferences = { setPrefill: SetPrefill; autoRest: boolean; restAlert: boolean; suggestIncrease: boolean };
+export type WorkoutPreferences = { setPrefill: SetPrefill; autoRest: boolean; restAlert: boolean; weightSuggestions: boolean };
 
 export const SET_PREFILLS: { value: SetPrefill; label: string }[] = [
     { value: 'off', label: 'Off' },
@@ -15,7 +15,7 @@ export const SET_PREFILLS: { value: SetPrefill; label: string }[] = [
     { value: 'last', label: 'Last session' },
 ];
 
-export const DEFAULT_WORKOUT_PREFERENCES: WorkoutPreferences = { setPrefill: 'last', autoRest: true, restAlert: true, suggestIncrease: true };
+export const DEFAULT_WORKOUT_PREFERENCES: WorkoutPreferences = { setPrefill: 'last', autoRest: true, restAlert: true, weightSuggestions: true };
 
 const KEY = 'workout-preferences';
 const listeners = new Set<() => void>();
@@ -26,12 +26,13 @@ let cached: { raw: string | null; value: WorkoutPreferences } | null = null;
 
 function parse(raw: string | null): WorkoutPreferences {
     try {
-        const stored = JSON.parse(raw ?? 'null') as Partial<WorkoutPreferences> | null;
+        const stored = JSON.parse(raw ?? 'null') as (Partial<WorkoutPreferences> & { suggestIncrease?: boolean }) | null;
+        const weightSuggestions = stored?.weightSuggestions ?? stored?.suggestIncrease;
         return {
             setPrefill: SET_PREFILLS.some(option => option.value === stored?.setPrefill) ? stored!.setPrefill! : DEFAULT_WORKOUT_PREFERENCES.setPrefill,
             autoRest: typeof stored?.autoRest === 'boolean' ? stored.autoRest : DEFAULT_WORKOUT_PREFERENCES.autoRest,
             restAlert: typeof stored?.restAlert === 'boolean' ? stored.restAlert : DEFAULT_WORKOUT_PREFERENCES.restAlert,
-            suggestIncrease: typeof stored?.suggestIncrease === 'boolean' ? stored.suggestIncrease : DEFAULT_WORKOUT_PREFERENCES.suggestIncrease,
+            weightSuggestions: typeof weightSuggestions === 'boolean' ? weightSuggestions : DEFAULT_WORKOUT_PREFERENCES.weightSuggestions,
         };
     } catch { return DEFAULT_WORKOUT_PREFERENCES; }
 }

@@ -2,7 +2,8 @@ import type { ExerciseProgress, Item } from '../exercises/types';
 import { setTypeOf } from '../exercises/setTypes';
 
 type LoggedSet = NonNullable<Item['sets']>[number];
-type PreviousSet = ExerciseProgress['sessions'][number]['sets'][number];
+type PreviousSession = ExerciseProgress['sessions'][number];
+type PreviousSet = PreviousSession['sets'][number];
 
 /**
  * Sets a weight and, when it is the first working set, copies it to the later
@@ -18,8 +19,11 @@ export function matchFirstSetWeight(sets: LoggedSet[], index: number, weight: nu
 }
 
 /** The latest session with a recorded weight, as the Last time panel shows it. */
+export const lastWeightedSession = (sessions: PreviousSession[] = []) =>
+    sessions.find(session => session.sets.some(set => set.weight > 0));
+
 export const lastSessionSets = (progress: ExerciseProgress | undefined | null): PreviousSet[] =>
-    progress?.sessions.find(session => session.sets.some(set => set.weight > 0))?.sets ?? [];
+    lastWeightedSession(progress?.sessions)?.sets ?? [];
 
 /**
  * Fills empty, unchecked working sets with last session's weights, matching
