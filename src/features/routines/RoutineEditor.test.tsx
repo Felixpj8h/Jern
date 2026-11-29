@@ -54,3 +54,30 @@ it('hides order controls for read-only routines and a single exercise', () => {
     render(<RoutineEditor {...props} routine={{ ...routine, exercises: routine.exercises.slice(0, 1) }}/>);
     expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
 });
+
+it('sets a last-set type, keeps it on the last set when the count changes, and saves it', async () => {
+    const { container } = render(<RoutineEditor {...props} routine={routine}/>);
+    const desktop = within(container.querySelector<HTMLElement>('.desktop-rest-builder')!);
+    const benchLastSet = desktop.getByRole('combobox', { name: 'Bench last set' });
+    expect(benchLastSet).toHaveValue('normal');
+    fireEvent.change(benchLastSet, { target: { value: 'drop' } });
+    expect(benchLastSet).toHaveValue('drop');
+    fireEvent.change(desktop.getByLabelText('Bench sets'), { target: { value: '4' } });
+    expect(desktop.getByRole('combobox', { name: 'Bench last set' })).toHaveValue('drop');
+    fireEvent.change(desktop.getByLabelText('Row sets'), { target: { value: '1' } });
+    expect([...desktop.getByRole('combobox', { name: 'Row last set' }).querySelectorAll('option')].map(option => option.value)).toEqual(['normal', 'amrap', 'failure']);
+    fireEvent.submit(screen.getByRole('dialog', { name: 'Routine editor' }));
+    await waitFor(() => expect(props.done).toHaveBeenCalledOnce());
+    const body = JSON.parse(vi.mocked(api).mock.calls[0][1]!.body as string);
+    expect(body.exercises[0]).toMatchObject({ planned_sets: 4, set_types: ['normal', 'normal', 'normal', 'drop'] });
+    expect(body.exercises[1].set_types).toBeUndefined();
+});
+
+it('shows per-set types from the coach as Custom until a last-set type is chosen', () => {
+    const custom = { ...routine, exercises: [{ ...routine.exercises[0], set_types: ['normal', 'amrap', 'normal'] as const }] } as unknown as Routine;
+    const { container } = render(<RoutineEditor {...props} routine={custom}/>);
+    const select = within(container.querySelector<HTMLElement>('.desktop-rest-builder')!).getByRole('combobox', { name: 'Bench last set' });
+    expect(select).toHaveValue('custom');
+    fireEvent.change(select, { target: { value: 'failure' } });
+    expect(select).toHaveValue('failure');
+});

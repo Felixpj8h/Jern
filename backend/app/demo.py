@@ -95,6 +95,7 @@ class RoutineExercise(PublicModel):
     target_reps_max: int | None
     target_weight: float | None
     rest_seconds: int
+    set_types: list[str] = []
 
 
 class Routine(PublicModel):
@@ -113,6 +114,7 @@ class Folder(PublicModel):
 class LoggedSet(PublicModel):
     completed: bool = False
     is_warmup: bool = False
+    set_type: str = "normal"
     weight: float
     reps: int
     exertion: float | None
@@ -269,7 +271,7 @@ def public_routine(item):
     return Routine(id=item.id, name=item.name, folder_id=item.folder_id, exercises=[RoutineExercise(
         exercise=public_exercise(e.exercise), planned_sets=e.planned_sets, target_reps=e.target_reps,
         target_reps_min=e.target_reps_min or e.target_reps, target_reps_max=e.target_reps_max or e.target_reps,
-        target_weight=e.target_weight, rest_seconds=e.rest_seconds,
+        target_weight=e.target_weight, rest_seconds=e.rest_seconds, set_types=e.set_types or [],
     ) for e in item.exercises])
 
 
@@ -279,7 +281,7 @@ def public_workout(item):
         exercises=[LoggedExercise(cached_exercise_id=e.cached_exercise_id, name=m.exercise_display_name(e.name),
             primary_muscle=m.canonical_muscle(e.primary_muscle), secondary_muscles=m.stored_secondary_muscles(e.secondary_muscles),
             muscle_group=e.muscle_group, rest_seconds=e.rest_seconds,
-            sets=[LoggedSet(weight=s.weight, reps=s.reps, exertion=s.exertion, completed=s.completed, is_warmup=s.is_warmup) for s in e.sets]) for e in item.exercises])
+            sets=[LoggedSet(weight=s.weight, reps=s.reps, exertion=s.exertion, completed=s.completed, is_warmup=s.is_warmup, set_type=s.set_type or "normal") for s in e.sets]) for e in item.exercises])
 
 
 @router.get("/folders", response_model=list[Folder])
@@ -387,7 +389,8 @@ def public_override(assignment, data, db):
             continue
         exercises.append(RoutineExercise(exercise=public_exercise(exercise), planned_sets=e["planned_sets"],
             target_reps=e.get("target_reps"), target_reps_min=e.get("target_reps_min"),
-            target_reps_max=e.get("target_reps_max"), target_weight=e.get("target_weight"), rest_seconds=e.get("rest_seconds", 90)))
+            target_reps_max=e.get("target_reps_max"), target_weight=e.get("target_weight"), rest_seconds=e.get("rest_seconds", 90),
+            set_types=e.get("set_types") or []))
     return Routine(id=assignment.routine_id, name=data["name"], exercises=exercises)
 
 

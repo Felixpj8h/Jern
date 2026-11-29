@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react';
  * - last: empty working sets take the weights from the last session of that exercise.
  */
 export type SetPrefill = 'off' | 'first' | 'last';
-export type WorkoutPreferences = { setPrefill: SetPrefill; autoRest: boolean; restAlert: boolean };
+export type WorkoutPreferences = { setPrefill: SetPrefill; autoRest: boolean; restAlert: boolean; suggestIncrease: boolean };
 
 export const SET_PREFILLS: { value: SetPrefill; label: string }[] = [
     { value: 'off', label: 'Off' },
@@ -15,7 +15,7 @@ export const SET_PREFILLS: { value: SetPrefill; label: string }[] = [
     { value: 'last', label: 'Last session' },
 ];
 
-export const DEFAULT_WORKOUT_PREFERENCES: WorkoutPreferences = { setPrefill: 'last', autoRest: true, restAlert: true };
+export const DEFAULT_WORKOUT_PREFERENCES: WorkoutPreferences = { setPrefill: 'last', autoRest: true, restAlert: true, suggestIncrease: true };
 
 const KEY = 'workout-preferences';
 const listeners = new Set<() => void>();
@@ -31,6 +31,7 @@ function parse(raw: string | null): WorkoutPreferences {
             setPrefill: SET_PREFILLS.some(option => option.value === stored?.setPrefill) ? stored!.setPrefill! : DEFAULT_WORKOUT_PREFERENCES.setPrefill,
             autoRest: typeof stored?.autoRest === 'boolean' ? stored.autoRest : DEFAULT_WORKOUT_PREFERENCES.autoRest,
             restAlert: typeof stored?.restAlert === 'boolean' ? stored.restAlert : DEFAULT_WORKOUT_PREFERENCES.restAlert,
+            suggestIncrease: typeof stored?.suggestIncrease === 'boolean' ? stored.suggestIncrease : DEFAULT_WORKOUT_PREFERENCES.suggestIncrease,
         };
     } catch { return DEFAULT_WORKOUT_PREFERENCES; }
 }

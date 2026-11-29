@@ -13,7 +13,7 @@ def _fn(name: str, description: str, properties: dict[str, Any], required: list[
     return {"type": "function", "name": name, "description": description, "parameters": {"type": "object", "properties": properties, "required": required or []}}
 
 
-ROUTINE_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}, "folder_id": {"type": ["integer", "null"]}, "exercises": {"type": "array", "items": {"type": "object", "properties": {"exercise_id": {"type": "integer"}, "planned_sets": {"type": "integer"}, "target_reps_min": {"type": ["integer", "null"]}, "target_reps_max": {"type": ["integer", "null"]}, "target_weight": {"type": ["number", "null"]}, "rest_seconds": {"type": "integer"}}, "required": ["exercise_id", "planned_sets"]}}}, "required": ["name", "exercises"]}
+ROUTINE_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}, "folder_id": {"type": ["integer", "null"]}, "exercises": {"type": "array", "items": {"type": "object", "properties": {"exercise_id": {"type": "integer"}, "planned_sets": {"type": "integer"}, "target_reps_min": {"type": ["integer", "null"]}, "target_reps_max": {"type": ["integer", "null"]}, "target_weight": {"type": ["number", "null"]}, "rest_seconds": {"type": "integer"}, "set_types": {"type": "array", "description": "Optional. One entry per planned set: normal, amrap (as many reps as possible), failure (taken to failure) or drop (right after the previous set with less weight). The first set cannot be drop. Omit when every set is normal.", "items": {"type": "string", "enum": ["normal", "amrap", "failure", "drop"]}}}, "required": ["exercise_id", "planned_sets"]}}}, "required": ["name", "exercises"]}
 WEEKLY_PLAN_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}, "starts_on": {"type": "string", "description": "ISO date"}, "days": {"type": "array", "items": {"type": "object", "properties": {"weekday": {"type": "integer"}, "routine_id": {"type": "integer"}}, "required": ["weekday", "routine_id"]}}}, "required": ["name", "starts_on", "days"]}
 PROGRAM_SCHEMA = {"type": "object", "properties": {"folder_name": {"type": "string"}, "routines": {"type": "array", "items": ROUTINE_SCHEMA}, "weekly_plan": {"type": "object", "properties": {"name": {"type": "string"}, "starts_on": {"type": "string", "description": "ISO date"}, "days": {"type": "array", "items": {"type": "object", "properties": {"weekday": {"type": "integer", "description": "Monday is 0, Sunday is 6"}, "routine_index": {"type": "integer", "description": "Zero-based index into routines"}}, "required": ["weekday", "routine_index"]}}}, "required": ["name", "starts_on", "days"]}, "dates": {"type": "array", "items": {"type": "object", "properties": {"date": {"type": "string", "description": "ISO date YYYY-MM-DD"}, "routine_index": {"type": "integer", "description": "Zero-based index into routines"}}, "required": ["date", "routine_index"]}}}, "required": ["folder_name", "routines"]}
 
@@ -83,12 +83,15 @@ def execute_tool(name: str, args: dict[str, Any], conversation_id: int, message_
             if name == "get_training_summary":
                 days = min(max(int(args.get("days", 56)), 7), 365); start = date.today() - timedelta(days=days)
                 workouts = db.scalars(select(main.Workout).where(main.Workout.completed == True, main.Workout.performed_on >= start).order_by(main.Workout.performed_on)).all(); muscle_sets: defaultdict[str, int] = defaultdict(int); volume = 0.0
+                set_types: defaultdict[str, int] = defaultdict(int)
                 for workout in workouts:
                     for item in workout.exercises:
                         volume += sum(entry.weight * entry.reps for entry in item.sets if not entry.is_warmup)
                         for muscle in main.dashboard_muscles(item): muscle_sets[muscle] += sum(not entry.is_warmup for entry in item.sets)
+                        for entry in item.sets:
+                            if not entry.is_warmup and entry.set_type and entry.set_type != "normal": set_types[entry.set_type] += 1
                 weights = db.scalars(select(main.BodyweightEntry).where(main.BodyweightEntry.recorded_on >= start).order_by(main.BodyweightEntry.recorded_on)).all()
-                return {"from": str(start), "to": str(date.today()), "completed_sessions": len(workouts), "total_volume": volume, "sets_by_muscle": dict(muscle_sets), "bodyweight": [{"date": str(x.recorded_on), "weight": x.weight} for x in weights[-30:]]}
+                return {"from": str(start), "to": str(date.today()), "completed_sessions": len(workouts), "total_volume": volume, "sets_by_muscle": dict(muscle_sets), "intensity_technique_sets": dict(set_types), "bodyweight": [{"date": str(x.recorded_on), "weight": x.weight} for x in weights[-30:]]}
             if name in {"propose_create_routine", "propose_update_routine"}:
                 target = db.get(main.Routine, int(args["routine_id"])) if name == "propose_update_routine" else None
                 if name == "propose_update_routine" and not target: return {"error": "Routine not found"}

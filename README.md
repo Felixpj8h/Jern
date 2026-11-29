@@ -12,8 +12,8 @@ For the API, database, and backend build, see the [Backend README](backend/READM
 | Area | What it does |
 | --- | --- |
 | **Dashboard** | Greets you with this week's training summary, current bodyweight, and last workout. A front and back body map shows each muscle's volume, set count, or an activity heatmap for any week or the last seven days. A Health snapshot shows seven-day averages for steps, sleep, activity, HRV, and resting heart rate when Google Health is connected. Lists the selected week's plan and upcoming workouts. |
-| **Workout tracking** | Logs one exercise at a time with weight, reps, and RPE, plus warm-up sets, supersets, exercise swaps, notes, and a rest timer that can start when a set is checked and beep and vibrate when it ends. Empty sets can take last session's weights or copy the first set's weight. Shows last time's sets, best weight, and estimated one-rep max (1RM) for each exercise. Saves as you go, so you can pause and resume a workout. |
-| **Routines** | Reusable workout templates grouped in folders. Each exercise has a set count, rep range, optional target weight, and rest time. Share a routine or a whole folder as a link, and import one from a link. |
+| **Workout tracking** | Logs one exercise at a time with weight, reps, and RPE, plus warm-up sets, AMRAP, failure and drop sets, supersets, exercise swaps, notes, and a rest timer that can start when a set is checked and beep and vibrate when it ends. Empty sets can take last session's weights or copy the first set's weight. Shows last time's sets, best weight, and estimated one-rep max (1RM) for each exercise. Suggests when to add weight, using the rep range and last session's sets. Saves as you go, so you can pause and resume a workout. |
+| **Routines** | Reusable workout templates grouped in folders. Each exercise has a set count, rep range, optional target weight, rest time, and how the last set is done (normal, AMRAP, to failure, or a drop set). Share a routine or a whole folder as a link, and import one from a link. |
 | **Calendar** | Month view that combines planned and logged workouts. Set a repeating weekly plan, move or remove a single day, and label days. |
 | **History** | Every completed session, plus per-exercise volume charts over 1 month, 3 months, 6 months, 1 year, or all time. |
 | **Bodyweight** | Log weigh-ins and follow the trend on a chart from the dashboard. |
@@ -39,7 +39,7 @@ accounts on an allowlist you set.
 3. **Start the workout.** Starting today's workout copies the routine's
    exercises and sets into a new session. The routine itself does not change,
    so edits during a workout affect only that session.
-4. **Log each set.** Enter weight, reps, and optionally RPE, then tick the set.
+4. **Log each set.** Enter weight, reps, and optionally RPE, then tick the set. Tap a set's number to make it AMRAP, to failure, or a drop set.
    Tap **Rest** to start the timer for that exercise's rest time. Warm-up sets
    are logged but excluded from volume and progress.
 5. **Finish.** The finished session appears in your calendar, history,
@@ -56,7 +56,11 @@ Add reps within the range first, then add weight.
    rep to one or more sets at the same weight.
 3. When every working set reaches the top of the range at about RPE 8, raise
    the weight by the smallest step available and work back up from the bottom
-   of the range.
+   of the range. The workout shows this as **Time to add weight**, with a button
+   that moves today's sets to the new weight. It suggests 2.5 kg, 2 kg for
+   dumbbells or 4 kg for kettlebells. After RPE 9 or more, or a set to failure,
+   it reads **You could add weight** instead. Drop sets are ignored, and an
+   AMRAP set 2 or more reps past the range also counts.
 4. If performance stalls for several sessions, check recovery, sleep, and
    weekly sets on the dashboard before adding more volume. Ask the coach to
    review the plan.

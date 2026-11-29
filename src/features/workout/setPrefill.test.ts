@@ -52,3 +52,9 @@ it('starts a new set from the set above it', () => {
     expect(nextSet([{ weight: 60, reps: 8, exertion: 8, completed: true }])).toEqual({ weight: 60, reps: 8, completed: false });
     expect(nextSet([])).toEqual({ weight: 0, reps: 0, completed: false });
 });
+
+it('keeps drop sets out of first-set matching and starts new sets from the main set', () => {
+    const sets = [{ weight: 0, reps: 8 }, { weight: 0, reps: 8, set_type: 'drop' as const }, { weight: 0, reps: 8 }];
+    expect(matchFirstSetWeight(sets, 0, 80).map(set => set.weight)).toEqual([80, 0, 80]);
+    expect(nextSet([{ weight: 80, reps: 8 }, { weight: 60, reps: 6, set_type: 'drop' }])).toEqual({ weight: 80, reps: 8, completed: false });
+});

@@ -146,6 +146,8 @@ class RoutineExercise(Base):
     target_reps_max: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     target_weight: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     rest_seconds: Mapped[int] = mapped_column(Integer, default=90)
+    # One set type per planned set, such as ["normal", "normal", "amrap"]. NULL when every set is normal.
+    set_types: Mapped[Optional[list]] = mapped_column(JSON(none_as_null=True), nullable=True)
     exercise: Mapped[Exercise] = relationship()
 
 
@@ -182,6 +184,9 @@ class WorkoutExercise(Base):
     rest_seconds: Mapped[int] = mapped_column(Integer, default=90)
     superset_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     substituted_from: Mapped[Optional[dict]] = mapped_column(JSON(none_as_null=True))
+    # The routine's rep range when the workout started, used to suggest weight increases.
+    target_reps_min: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    target_reps_max: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     sets: Mapped[list["WorkoutSet"]] = relationship(cascade="all, delete-orphan", order_by="WorkoutSet.position")
 
 
@@ -195,6 +200,7 @@ class WorkoutSet(Base):
     exertion: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     completed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_warmup: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    set_type: Mapped[str] = mapped_column(String(8), default="normal", server_default="normal")
 
 
 class BodyweightEntry(OwnedRecord, Base):
@@ -388,8 +394,27 @@ def saved_response(payload: dict) -> dict:
     return {**payload, "saved": True}
 
 
+SetType = Literal["normal", "drop", "amrap", "failure"]
+
+
+def normalized_set_types(set_types: list[str], planned_sets: int) -> Optional[list[str]]:
+    """Keep one type per planned set, without trailing normal sets. None when every set is normal."""
+    types = list(set_types[:planned_sets])
+    if types and types[0] == "drop":
+        raise ValueError("The first set cannot be a drop set")
+    while types and types[-1] == "normal":
+        types.pop()
+    return types or None
+
+
 class ExerciseChoice(BaseModel):
     exercise_id: int; planned_sets: int = Field(ge=1, le=20); target_reps: Optional[int] = Field(None, ge=1, le=100); target_reps_min: Optional[int] = Field(None, ge=1, le=100); target_reps_max: Optional[int] = Field(None, ge=1, le=100); target_weight: Optional[float] = Field(None, ge=0); rest_seconds: int = Field(default=90, ge=0, le=1800)
+    set_types: list[SetType] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def check_set_types(self):
+        self.set_types = normalized_set_types(self.set_types, self.planned_sets) or []
+        return self
 
 
 class CustomExerciseIn(BaseModel):
@@ -416,11 +441,13 @@ class SharedExerciseIn(BaseModel):
     target_reps_max: int = Field(ge=1, le=100)
     rest_seconds: int = Field(ge=0, le=1800)
     target_weight: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    set_types: list[SetType] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def check_rep_range(self):
         if self.target_reps_min > self.target_reps_max:
             raise ValueError("Minimum reps cannot be greater than maximum reps")
+        self.set_types = normalized_set_types(self.set_types, self.planned_sets) or []
         return self
 
 
@@ -455,10 +482,12 @@ class LoggedSetIn(BaseModel):
     weight: float = Field(ge=0); reps: int = Field(ge=0); exertion: Optional[float] = Field(None, ge=0, le=10)
     completed: bool = False
     is_warmup: bool = False
+    set_type: SetType = "normal"
 
 
 class WorkoutExerciseDetailsIn(BaseModel):
     exercise_id: Optional[int] = None; name: Optional[str] = Field(None, max_length=180); primary_muscle: Optional[str] = Field(None, max_length=80); secondary_muscles: list[str] = Field(default_factory=list, max_length=20); muscle_group: Optional[str] = Field(None, max_length=20); note: Optional[str] = Field(None, max_length=1000); rest_seconds: int = Field(default=90, ge=0, le=1800); superset_id: Optional[str] = Field(None, max_length=40); sets: list[LoggedSetIn] = Field(default_factory=list, max_length=100)
+    target_reps_min: Optional[int] = Field(None, ge=1, le=100); target_reps_max: Optional[int] = Field(None, ge=1, le=100)
 
     @model_validator(mode="before")
     @classmethod
@@ -815,7 +844,7 @@ def exercise_out(exercise: Exercise) -> dict:
 
 
 def routine_out(routine: Routine) -> dict:
-    return {"id": routine.id, "name": routine.name, "folder_id": routine.folder_id, "version": routine.version, "exercises": [{"id": item.id, "position": item.position, "planned_sets": item.planned_sets, "target_reps": item.target_reps, "target_reps_min": item.target_reps_min or item.target_reps, "target_reps_max": item.target_reps_max or item.target_reps, "target_weight": item.target_weight, "rest_seconds": item.rest_seconds, "exercise": exercise_out(item.exercise)} for item in routine.exercises if item.exercise is not None]}
+    return {"id": routine.id, "name": routine.name, "folder_id": routine.folder_id, "version": routine.version, "exercises": [{"id": item.id, "position": item.position, "planned_sets": item.planned_sets, "target_reps": item.target_reps, "target_reps_min": item.target_reps_min or item.target_reps, "target_reps_max": item.target_reps_max or item.target_reps, "target_weight": item.target_weight, "rest_seconds": item.rest_seconds, "set_types": item.set_types or [], "exercise": exercise_out(item.exercise)} for item in routine.exercises if item.exercise is not None]}
 
 
 def store_exercise(db: Session, name: str, equipment: str = "Bodyweight", muscle: Optional[str] = None, secondary_muscles: list[str] = [], wger_id: Optional[str] = None, aliases: str = "") -> Exercise:
@@ -976,6 +1005,8 @@ def startup():
             connection.exec_driver_sql("ALTER TABLE routine_exercises ADD COLUMN target_reps_max INTEGER")
         if "rest_seconds" not in columns:
             connection.exec_driver_sql("ALTER TABLE routine_exercises ADD COLUMN rest_seconds INTEGER DEFAULT 90")
+        if "set_types" not in columns:
+            connection.exec_driver_sql("ALTER TABLE routine_exercises ADD COLUMN set_types JSON")
         assignment_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(calendar_assignments)")}
         if "workout_override" not in assignment_columns:
             connection.exec_driver_sql("ALTER TABLE calendar_assignments ADD COLUMN workout_override TEXT")
@@ -1004,6 +1035,9 @@ def startup():
             connection.exec_driver_sql("ALTER TABLE workout_exercises ADD COLUMN superset_id VARCHAR(40)")
         if "substituted_from" not in workout_exercise_columns:
             connection.exec_driver_sql("ALTER TABLE workout_exercises ADD COLUMN substituted_from JSON")
+        for column in ("target_reps_min", "target_reps_max"):
+            if column not in workout_exercise_columns:
+                connection.exec_driver_sql(f"ALTER TABLE workout_exercises ADD COLUMN {column} INTEGER")
         workout_set_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(workout_sets)")}
         if "exertion" not in workout_set_columns:
             connection.exec_driver_sql("ALTER TABLE workout_sets ADD COLUMN exertion FLOAT")
@@ -1011,6 +1045,8 @@ def startup():
             connection.exec_driver_sql("ALTER TABLE workout_sets ADD COLUMN completed BOOLEAN NOT NULL DEFAULT 0")
         if "is_warmup" not in workout_set_columns:
             connection.exec_driver_sql("ALTER TABLE workout_sets ADD COLUMN is_warmup BOOLEAN NOT NULL DEFAULT 0")
+        if "set_type" not in workout_set_columns:
+            connection.exec_driver_sql("ALTER TABLE workout_sets ADD COLUMN set_type VARCHAR(8) NOT NULL DEFAULT 'normal'")
         workout_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(workouts)")}
         if "note" not in workout_columns:
             connection.exec_driver_sql("ALTER TABLE workouts ADD COLUMN note VARCHAR(1000)")
@@ -1530,7 +1566,7 @@ def populate_routine(routine: Routine, payload: RoutineIn, db: Session):
         if not db.get(Exercise, choice.exercise_id): raise HTTPException(404, "Exercise not found")
         if choice.target_reps_min and choice.target_reps_max and choice.target_reps_min > choice.target_reps_max:
             raise HTTPException(422, "Minimum reps cannot be greater than maximum reps")
-        routine.exercises.append(RoutineExercise(exercise_id=choice.exercise_id, position=pos, planned_sets=choice.planned_sets, target_reps=choice.target_reps_min or choice.target_reps, target_reps_min=choice.target_reps_min or choice.target_reps, target_reps_max=choice.target_reps_max or choice.target_reps, target_weight=choice.target_weight, rest_seconds=choice.rest_seconds))
+        routine.exercises.append(RoutineExercise(exercise_id=choice.exercise_id, position=pos, planned_sets=choice.planned_sets, target_reps=choice.target_reps_min or choice.target_reps, target_reps_min=choice.target_reps_min or choice.target_reps, target_reps_max=choice.target_reps_max or choice.target_reps, target_weight=choice.target_weight, rest_seconds=choice.rest_seconds, set_types=choice.set_types or None))
 
 
 def import_routine_copy(payload: SharedWorkoutImportIn, db: Session):
@@ -1634,8 +1670,10 @@ def start_routine(routine_id: int, day: Optional[date] = None, db: Session = Dep
         raise HTTPException(409, "Open this workout day and save it to remove unavailable exercises before starting.")
     workout = Workout(routine_id=routine.id, name=routine.name, performed_on=day or today, started_at=datetime.utcnow())
     for pos, item in enumerate(routine.exercises):
-        workout_exercise = WorkoutExercise(cached_exercise_id=item.exercise.id, name=item.exercise.name, primary_muscle=item.exercise.primary_muscle, secondary_muscles=item.exercise.secondary_muscles, muscle_group=item.exercise.muscle_group, position=pos, rest_seconds=item.rest_seconds)
-        workout_exercise.sets = [WorkoutSet(position=i, weight=item.target_weight or 0, reps=item.target_reps_min or item.target_reps or 0) for i in range(item.planned_sets)]
+        workout_exercise = WorkoutExercise(cached_exercise_id=item.exercise.id, name=item.exercise.name, primary_muscle=item.exercise.primary_muscle, secondary_muscles=item.exercise.secondary_muscles, muscle_group=item.exercise.muscle_group, position=pos, rest_seconds=item.rest_seconds,
+            target_reps_min=item.target_reps_min or item.target_reps, target_reps_max=item.target_reps_max or item.target_reps)
+        set_types = item.set_types or []
+        workout_exercise.sets = [WorkoutSet(position=i, weight=item.target_weight or 0, reps=item.target_reps_min or item.target_reps or 0, set_type=set_types[i] if i < len(set_types) else "normal") for i in range(item.planned_sets)]
         workout.exercises.append(workout_exercise)
     db.add(workout); db.commit(); return saved_response(workout_out(workout))
 
@@ -1664,7 +1702,7 @@ def workout_out(workout: Workout) -> dict:
         primary = canonical_muscle(e.primary_muscle) or "Unmapped"
         secondary = [name for name in stored_secondary_muscles(e.secondary_muscles) if name != primary]
         display = f"Primary: {primary}" + (f" · Secondary: {', '.join(secondary)}" if secondary else "")
-        payload = {"id": e.id, "cached_exercise_id": e.cached_exercise_id, "name": exercise_display_name(e.name), "primary_muscle": display, "secondary_muscles": secondary, "muscle_group": e.muscle_group, "position": e.position, "note": e.note, "rest_seconds": e.rest_seconds, "superset_id": e.superset_id, "sets": [{"id": s.id, "weight": s.weight, "reps": s.reps, "exertion": s.exertion, "completed": s.completed, "is_warmup": s.is_warmup, "position": s.position} for s in e.sets]}
+        payload = {"id": e.id, "cached_exercise_id": e.cached_exercise_id, "name": exercise_display_name(e.name), "primary_muscle": display, "secondary_muscles": secondary, "muscle_group": e.muscle_group, "position": e.position, "note": e.note, "rest_seconds": e.rest_seconds, "superset_id": e.superset_id, "target_reps_min": e.target_reps_min, "target_reps_max": e.target_reps_max, "sets": [{"id": s.id, "weight": s.weight, "reps": s.reps, "exertion": s.exertion, "completed": s.completed, "is_warmup": s.is_warmup, "set_type": s.set_type or "normal", "position": s.position} for s in e.sets]}
         if e.substituted_from is not None:
             payload["substituted_from"] = e.substituted_from
         return payload
@@ -1679,10 +1717,10 @@ def populate_workout(workout: Workout, payload: WorkoutIn | WorkoutDraftIn, db: 
         if item.exercise_id and not cached: raise HTTPException(404, "Exercise not found")
         primary = cached.primary_muscle if cached else canonical_muscle(item.primary_muscle)
         secondary = cached.secondary_muscles if cached else "|".join(stored_secondary_muscles("|".join(item.secondary_muscles)))
-        wex = WorkoutExercise(cached_exercise_id=cached.id if cached else None, name=cached.name if cached else (item.name or "Exercise"), primary_muscle=primary, secondary_muscles=secondary, muscle_group=cached.muscle_group if cached else (item.muscle_group or group_for(primary)), position=pos, note=item.note, rest_seconds=item.rest_seconds, superset_id=item.superset_id)
+        wex = WorkoutExercise(cached_exercise_id=cached.id if cached else None, name=cached.name if cached else (item.name or "Exercise"), primary_muscle=primary, secondary_muscles=secondary, muscle_group=cached.muscle_group if cached else (item.muscle_group or group_for(primary)), position=pos, note=item.note, rest_seconds=item.rest_seconds, superset_id=item.superset_id, target_reps_min=item.target_reps_min, target_reps_max=item.target_reps_max)
         if not workout.completed and item.substituted_from is not None:
             wex.substituted_from = item.substituted_from.model_dump(exclude_none=True)
-        wex.sets = [WorkoutSet(position=i, weight=s.weight, reps=s.reps, exertion=s.exertion, completed=s.completed, is_warmup=s.is_warmup) for i, s in enumerate(item.sets)]
+        wex.sets = [WorkoutSet(position=i, weight=s.weight, reps=s.reps, exertion=s.exertion, completed=s.completed, is_warmup=s.is_warmup, set_type="normal" if s.is_warmup else s.set_type) for i, s in enumerate(item.sets)]
         workout.exercises.append(wex)
 
 
@@ -2045,7 +2083,7 @@ def exercise_progress_sessions(workouts, identities: set[int | str], legacy_ids:
             identity = progress_identity(item, legacy_ids, pushdown_ids)
             if identity not in sessions:
                 continue
-            sets = [{"weight": s.weight, "reps": s.reps, "exertion": s.exertion} for s in training_sets(item, checked_only)]
+            sets = [{"weight": s.weight, "reps": s.reps, "exertion": s.exertion, "set_type": s.set_type or "normal"} for s in training_sets(item, checked_only)]
             if not sets:
                 continue
             if identity == PUSHDOWN_NAME:

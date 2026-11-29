@@ -93,6 +93,8 @@ export const optimisticWorkoutFromRoutine = (routine: Routine): Workout => ({
         secondary_muscles: item.exercise?.secondary_muscles ?? item.secondary_muscles,
         muscle_group: item.exercise?.muscle_group ?? item.muscle_group,
         rest_seconds: item.rest_seconds ?? 90,
-        sets: Array.from({ length: item.planned_sets ?? 3 }, () => ({ weight: item.target_weight ?? 0, reps: item.target_reps_min ?? item.target_reps ?? 0 })),
+        set_types: undefined,
+        sets: Array.from({ length: item.planned_sets ?? 3 }, (_, index) => ({ weight: item.target_weight ?? 0, reps: item.target_reps_min ?? item.target_reps ?? 0,
+            ...(item.set_types?.[index] && item.set_types[index] !== 'normal' ? { set_type: item.set_types[index] } : {}) })),
     })),
 });

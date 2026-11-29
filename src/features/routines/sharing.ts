@@ -1,4 +1,5 @@
 import type { Folder, Routine } from './types';
+import { compactSetTypes, SET_TYPES, type SetType } from '../exercises/setTypes';
 
 export const WORKOUT_LINK_KEY = 'workout';
 const MAX_PAYLOAD_LENGTH = 40000;
@@ -13,6 +14,7 @@ export type SharedExercise = {
     target_reps_max: number;
     rest_seconds: number;
     target_weight?: number;
+    set_types?: SetType[];
 };
 export type SharedWorkout = { version: 1; name: string; exercises: SharedExercise[] };
 export type SharedFolder = { version: 1; kind: 'folder'; name: string; routines: SharedWorkout[] };
@@ -72,11 +74,14 @@ export function parseWorkoutLink(link: string): SharedWorkout {
                 || (item.primary_muscle !== undefined && !validText(item.primary_muscle, 80))
                 || !validInteger(item.planned_sets, 1, 20) || !validInteger(item.target_reps_min, 1, 100)
                 || !validInteger(item.target_reps_max, item.target_reps_min, 100) || !validInteger(item.rest_seconds, 0, 1800)
-                || (item.target_weight !== undefined && (typeof item.target_weight !== 'number' || !Number.isFinite(item.target_weight) || item.target_weight < 0))) throw invalidLink();
+                || (item.target_weight !== undefined && (typeof item.target_weight !== 'number' || !Number.isFinite(item.target_weight) || item.target_weight < 0))
+                || (item.set_types !== undefined && (!Array.isArray(item.set_types) || item.set_types.length > 20 || item.set_types[0] === 'drop'
+                    || !item.set_types.every(type => SET_TYPES.some(option => option.value === type))))) throw invalidLink();
             // Explicitly copy only workout fields, never account data or source IDs.
             return { name: item.name.trim(), equipment: item.equipment.trim(), primary_muscle: item.primary_muscle,
                 planned_sets: item.planned_sets, target_reps_min: item.target_reps_min, target_reps_max: item.target_reps_max,
-                rest_seconds: item.rest_seconds, target_weight: item.target_weight };
+                rest_seconds: item.rest_seconds, target_weight: item.target_weight,
+                ...(item.set_types?.length ? { set_types: compactSetTypes(item.set_types, item.planned_sets) } : {}) };
         });
         return { version: 1, name: value.name.trim(), exercises };
     } catch { throw invalidLink(); }
@@ -94,6 +99,7 @@ export function createWorkoutLink(routine: Routine, base = window.location.href)
             target_reps_max: item.target_reps_max ?? item.target_reps ?? 12,
             rest_seconds: item.rest_seconds ?? 90,
             target_weight: item.target_weight ?? undefined,
+            ...(compactSetTypes(item.set_types, item.planned_sets ?? 3).length ? { set_types: compactSetTypes(item.set_types, item.planned_sets ?? 3) } : {}),
         };
     }) };
     const encoded = btoa(Array.from(new TextEncoder().encode(JSON.stringify(payload)), byte => String.fromCharCode(byte)).join(''))

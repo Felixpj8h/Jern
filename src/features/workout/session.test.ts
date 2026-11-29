@@ -64,3 +64,14 @@ it('keeps one workout writer id per account on this device', () => {
     activateAccount('a@example.test');
     expect(workoutWriterId()).toBe(writer);
 });
+
+it('starts routine sets with their set types and keeps the rep range for suggestions', async () => {
+    const { optimisticWorkoutFromRoutine } = await import('./session');
+    const workout = optimisticWorkoutFromRoutine({ id: 1, name: 'Arms', exercises: [{
+        exercise_id: 4, name: 'Curl', planned_sets: 3, target_reps_min: 8, target_reps_max: 12, set_types: ['normal', 'amrap', 'drop'],
+    }] });
+    const [curl] = workout.exercises;
+    expect(curl.sets?.map(set => set.set_type ?? 'normal')).toEqual(['normal', 'amrap', 'drop']);
+    expect(curl).toMatchObject({ target_reps_min: 8, target_reps_max: 12 });
+    expect(curl.set_types).toBeUndefined();
+});

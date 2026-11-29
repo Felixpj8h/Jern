@@ -325,8 +325,8 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
     const addExercise = (exercise: Exercise) => {
         if (substituteIndex !== null && (!replaced || isSameExercise(replaced, exercise))) return;
         const next = { exercise_id: exercise.id, name: exercise.name, primary_muscle: exercise.primary_muscle, secondary_muscles: exercise.secondary_muscles, muscle_group: exercise.muscle_group,
-            rest_seconds: replaced?.rest_seconds ?? 90,
-            sets: replaced ? (replaced.sets?.length ? replaced.sets.map(set => ({ weight: 0, reps: set.reps, is_warmup: set.is_warmup })) : [{ weight: 0, reps: 0 }]) : [{ weight: 0, reps: 0 }] };
+            rest_seconds: replaced?.rest_seconds ?? 90, target_reps_min: replaced?.target_reps_min, target_reps_max: replaced?.target_reps_max,
+            sets: replaced ? (replaced.sets?.length ? replaced.sets.map(set => ({ weight: 0, reps: set.reps, is_warmup: set.is_warmup, ...(set.set_type && set.set_type !== 'normal' ? { set_type: set.set_type } : {}) })) : [{ weight: 0, reps: 0 }]) : [{ weight: 0, reps: 0 }] };
         const pairId = supersetSource === null ? null : crypto.randomUUID();
         const exercises = substituteIndex === null ? [...workout.exercises, { ...next, superset_id: pairId }] : workout.exercises.map((item, index) => {
             if (index !== substituteIndex) return item;

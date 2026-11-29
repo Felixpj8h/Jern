@@ -1,5 +1,7 @@
 
 
+import type { SetType } from './setTypes';
+
 export type Exercise = {
     id: number;
     name: string;
@@ -23,6 +25,8 @@ export type Item = {
     target_reps_max?: number;
     target_weight?: number;
     rest_seconds?: number;
+    /** Routine only: one set type per planned set. Missing entries are normal sets. */
+    set_types?: SetType[];
     note?: string;
     superset_id?: string | null;
     planned?: {
@@ -36,10 +40,11 @@ export type Item = {
     sets?: {
         completed?: boolean;
         is_warmup?: boolean;
+        set_type?: SetType;
         weight: number;
         reps: number;
         exertion?: number;
     }[];
 };
 
-export type ExerciseProgress = { exercise: Exercise; sessions: { workout_id: number; performed_on: string; workout_name: string; sets: { weight: number; reps: number; exertion?: number }[]; volume: number; best_weight: number; estimated_1rm: number }[]; personal_best_weight: number; personal_best_1rm: number };
+export type ExerciseProgress = { exercise: Exercise; sessions: { workout_id: number; performed_on: string; workout_name: string; sets: { weight: number; reps: number; exertion?: number | null; set_type?: SetType }[]; volume: number; best_weight: number; estimated_1rm: number }[]; personal_best_weight: number; personal_best_1rm: number };

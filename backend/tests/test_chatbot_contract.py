@@ -242,7 +242,7 @@ def test_weight_advice_receives_working_sets_and_optional_routine_target(monkeyp
             result = request["input"][-1]["result"]
             assert result["exercise"]["id"] == bench_id
             assert [session["sets"] for session in result["sessions"]] == (
-                [[{"weight": 60, "reps": 8, "exertion": 8}]] if history else []
+                [[{"weight": 60, "reps": 8, "exertion": 8, "set_type": "normal"}]] if history else []
             )
             return SimpleNamespace(steps=[], output_text="Here is my bench press recommendation.")
         context = request["input"][0]["content"][0]["text"]

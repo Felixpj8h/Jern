@@ -1064,3 +1064,49 @@ def test_remove_completed_calendar_workout_suppresses_underlying_plan():
     with main_module.SessionLocal() as db:
         assert db.get(main_module.Workout, workout_id) is None
         assert db.get(main_module.Workout, active_id) is not None
+
+
+def test_set_types_flow_from_routine_to_workout_progress_and_coach_summary():
+    reset_db()
+    exercise = client.get("/api/v1/exercises").json()[0]
+    folder = client.post("/api/v1/folders", json={"name": "Types"}).json()
+    routine = client.post("/api/v1/routines", json={"name": "Arms", "folder_id": folder["id"], "exercises": [{
+        "exercise_id": exercise["id"], "planned_sets": 4, "target_reps_min": 8, "target_reps_max": 12,
+        "set_types": ["normal", "normal", "amrap", "drop", "failure", "normal"],
+    }]}).json()
+    # Types beyond the planned sets are dropped.
+    assert routine["exercises"][0]["set_types"] == ["normal", "normal", "amrap", "drop"]
+    draft = client.post(f"/api/v1/routines/{routine['id']}/start").json()
+    started = draft["exercises"][0]
+    assert [entry["set_type"] for entry in started["sets"]] == ["normal", "normal", "amrap", "drop"]
+    assert (started["target_reps_min"], started["target_reps_max"]) == (8, 12)
+    sets = [{"weight": 50, "reps": 12, "completed": True, "set_type": kind} for kind in ("normal", "normal", "amrap")]
+    sets.append({"weight": 35, "reps": 10, "completed": True, "set_type": "drop"})
+    sets.insert(0, {"weight": 20, "reps": 10, "completed": True, "is_warmup": True, "set_type": "failure"})
+    saved = client.put(f"/api/v1/workouts/{draft['id']}", json={
+        "revision": draft["revision"], "name": draft["name"], "performed_on": draft["performed_on"],
+        "exercises": [{"exercise_id": exercise["id"], "target_reps_min": 8, "target_reps_max": 12, "sets": sets}],
+    })
+    assert saved.status_code == 200
+    stored = saved.json()["exercises"][0]
+    # A warm-up is never a drop, AMRAP or failure set.
+    assert [entry["set_type"] for entry in stored["sets"]] == ["normal", "normal", "normal", "amrap", "drop"]
+    assert stored["target_reps_max"] == 12
+    progress = client.get(f"/api/v1/exercises/{exercise['id']}/progress").json()
+    assert [entry["set_type"] for entry in progress["sessions"][0]["sets"]] == ["normal", "normal", "amrap", "drop"]
+    conversation = client.post("/api/v1/ai/conversations", json={"title": "Coach"}).json()
+    summary = chatBot.execute_tool("get_training_summary", {"days": 7}, conversation["id"], None, "test@example.com")
+    assert summary["intensity_technique_sets"] == {"amrap": 1, "drop": 1}
+
+
+def test_routine_rejects_a_first_drop_set_and_unknown_set_types():
+    reset_db()
+    exercise = client.get("/api/v1/exercises").json()[0]
+    folder = client.post("/api/v1/folders", json={"name": "Types"}).json()
+    def create(set_types):
+        return client.post("/api/v1/routines", json={"name": "Arms", "folder_id": folder["id"], "exercises": [{
+            "exercise_id": exercise["id"], "planned_sets": 3, "set_types": set_types}]})
+    assert create(["drop", "normal"]).status_code == 422
+    assert create(["rest-pause"]).status_code == 422
+    plain = create(["normal", "normal"]).json()
+    assert plain["exercises"][0]["set_types"] == []

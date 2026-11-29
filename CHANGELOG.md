@@ -2,6 +2,14 @@
 
 ## 28 November 2026
 
+- Add set types: AMRAP, to failure, and drop sets. In the workout day builder, a **Last set** picker sits beside each exercise's move arrows and sets how the last set is done; it stays on the last set when the set count changes. In a workout, tap a set's number to pick its type. History and the calendar label typed sets, and share links keep them.
+- A drop set follows the set before it without rest, so the rest timer waits for the end of the drop. Drop sets keep their own weight when the first set's weight is copied, and a new set copies the main set rather than the drop.
+- The coach sees set types in routines, workouts, and exercise progress, and its training summary counts AMRAP, failure, and drop sets. It can propose set types for each set; the builder shows those as Custom. Its prompt explains each type and advises using failure and drop sets sparingly.
+- Suggest adding weight during a workout when every set at last session's top weight reached the top of the rep range. **Use X kg** moves today's unchecked sets to the new weight. After RPE 9 or a set to failure, the suggestion is marked optional. Drop sets are ignored, and an AMRAP set 2 or more reps past the range also triggers it. It can be turned off in Settings → Workout.
+- Migration `0014_set_types` adds `workout_sets.set_type`, `routine_exercises.set_types`, and the rep range on `workout_exercises`, so suggestions still work after a workout is resumed. Back up the database before deploying.
+
+
+
 - Add Settings → Workout, saved on each device. **Fill in set weights** has three options. Off keeps the routine's targets. First set copies the first set's weight to later sets you haven't changed or checked. Last session, the default, fills empty sets with last session's weights. Prefilled sets that you haven't changed don't count as logged when you revert a substitute.
 - **Add set** copies the weight and reps of the set above it instead of starting at 0 kg × 0.
 - Checking a working set starts the exercise's rest timer. In a superset, rest starts when both exercises have finished the round. When rest ends, the phone beeps and vibrates while Jern is open (iPhones don't vibrate, and silent mode mutes the beep). Both can be turned off. The countdown no longer starts one second too high.

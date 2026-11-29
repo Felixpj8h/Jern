@@ -1,5 +1,6 @@
 import { useOutsideDismiss } from '../../shared/ui/useOutsideDismiss';
 import { loggedSets, tracksCompletion, workingSets } from '../workout/loggedSets';
+import { formatLoggedSet } from '../exercises/setTypes';
 import type { Workout } from '../workout/types';
 import { useState, useRef, useEffect } from 'react';
 import { useModalFocus } from '../../shared/ui/useModalFocus';
@@ -129,7 +130,7 @@ export function History({ data, edit, refresh, note, repeat, readOnly = false, p
                 <ol className="history-exercises">
                     {selected.exercises.map((item, i) => <li className="history-exercise" key={`${item.name}-${i}`}>
                         <span className="history-exercise-index">{i + 1}</span>
-                        <div><b>{item.name}</b>{!showSetDetails && <small>{loggedSets(item.sets, tracksCompletion(selected)).map(set => `${set.weight} kg × ${set.reps}`).join(' · ') || 'No completed sets'}</small>}{showSetDetails && <div className="history-set-details">{loggedSets(item.sets, tracksCompletion(selected)).map((set, index) => <span key={index}><i>Set {index + 1}</i>{set.weight} kg × {set.reps}{set.exertion ? <em>RPE {set.exertion}</em> : null}</span>)}{item.note && <p>{item.note}</p>}</div>}</div>
+                        <div><b>{item.name}</b>{!showSetDetails && <small>{loggedSets(item.sets, tracksCompletion(selected)).map(formatLoggedSet).join(' · ') || 'No completed sets'}</small>}{showSetDetails && <div className="history-set-details">{loggedSets(item.sets, tracksCompletion(selected)).map((set, index) => <span key={index}><i>Set {index + 1}</i>{formatLoggedSet(set)}{set.exertion ? <em>RPE {set.exertion}</em> : null}</span>)}{item.note && <p>{item.note}</p>}</div>}</div>
                         <span className="history-exercise-total"><b>{workingSets(item.sets, tracksCompletion(selected)).reduce((sum, set) => sum + set.weight * set.reps, 0).toLocaleString()} kg</b><small>{plural((item.sets ?? []).length, 'set')}</small></span>
                     </li>)}
                 </ol>

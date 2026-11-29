@@ -47,4 +47,12 @@ describe('portable workout links', () => {
         expect(() => parseWorkoutLink(encode({ ...payload, exercises: [{ ...payload.exercises[0], planned_sets: -1 }] }))).toThrow();
         expect(() => parseWorkoutLink(encode({ ...payload, exercises: [{ ...payload.exercises[0], target_reps_max: 2 }] }))).toThrow();
     });
+    it('shares set types and rejects a link whose first set is a drop set', () => {
+        const typed = { ...routine, exercises: [{ ...routine.exercises[0], set_types: ['normal', 'drop', 'amrap', 'normal'] as const }] } as unknown as Routine;
+        const link = createWorkoutLink(typed, 'https://tracker.example');
+        expect(parseWorkoutLink(link).exercises[0].set_types).toEqual(['normal', 'drop', 'amrap']);
+        expect(parseWorkoutLink(createWorkoutLink(routine, 'https://tracker.example')).exercises[0].set_types).toBeUndefined();
+        const bad = btoa(JSON.stringify({ version: 1, name: 'Bad', exercises: [{ name: 'Squat', equipment: 'Barbell', planned_sets: 3, target_reps_min: 5, target_reps_max: 8, rest_seconds: 90, set_types: ['drop'] }] }));
+        expect(() => parseWorkoutLink(`https://tracker.example/#workout=${bad.replace(/=+$/, '')}`)).toThrow();
+    });
 });
