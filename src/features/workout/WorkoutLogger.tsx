@@ -126,18 +126,22 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
         document.addEventListener('keydown', prime);
         return () => { clearInterval(timer); document.removeEventListener('pointerup', prime); document.removeEventListener('keydown', prime); };
     }, [restKey, restUntil]);
+    const replaced = substituteIndex === null ? undefined : workout?.exercises[substituteIndex];
+    // A substitute search ranks exercises for the replaced exercise's muscle first.
+    const replacedId = replaced?.exercise_id ?? replaced?.cached_exercise_id;
     useEffect(() => {
         const controller = new AbortController();
         if (q.trim().length < 2) { setResults([]); setSearchLoading(false); return; }
         setSearchLoading(true); setSearchError('');
         const timer = setTimeout(() => {
-            void api<Exercise[]>(`/exercises?q=${encodeURIComponent(q.trim())}`, { signal: controller.signal })
+            const related = replacedId ? `&related_to=${replacedId}` : '';
+            void api<Exercise[]>(`/exercises?q=${encodeURIComponent(q.trim())}${related}`, { signal: controller.signal })
                 .then(data => { if (!controller.signal.aborted) setResults(data); })
                 .catch(() => { if (!controller.signal.aborted) { setResults([]); setSearchError('Could not search exercises. Please try again.'); } })
                 .finally(() => { if (!controller.signal.aborted) setSearchLoading(false); });
         }, 250);
         return () => { clearTimeout(timer); controller.abort(); };
-    }, [q]);
+    }, [q, replacedId]);
     const positionKey = workout ? accountKey(`workout-position:${workout.id ?? workout.started_at ?? workout.performed_on + workout.name}`) : null;
     const wasProvisional = useRef(false);
     const restoringPosition = useRef(false);
@@ -341,7 +345,6 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
         const muscleSummary = routineMuscles;
         return <div className="workout-chooser"><PageHeader action={<button className="chooser-empty-action" onClick={() => void startAdHoc()}>Start empty <span aria-hidden="true">＋</span></button>}><h1>Choose workout</h1><p>Select a routine to begin.</p></PageHeader>{active.length > 0 && <section className="active-sessions"><p className="overline">READY TO RESUME</p>{active.map(x => <button key={x.id} onClick={() => { setWorkout(x); }}><span><b>{x.name}</b><small>Started {x.started_at ? new Date(x.started_at).toLocaleString() : 'earlier'}</small></span><strong>Resume →</strong></button>)}</section>}{folders.length > 0 && <><div className={`chooser-tabs tabs-${Math.min(folders.length, 4)}`} role="tablist" aria-label="Workout routines">{folders.map(folder => <button type="button" role="tab" aria-selected={folder.id === selectedFolder?.id} key={folder.id} className={folder.id === selectedFolder?.id ? 'selected' : ''} onClick={() => setSelectedFolderId(folder.id)}><strong>{folder.name}</strong><small>{folder.routines.length} workout {folder.routines.length === 1 ? 'day' : 'days'}</small></button>)}</div><section className="chooser-selected" aria-labelledby="selected-routine-name"><div className="chooser-selected-heading"><h2 id="selected-routine-name">{selectedFolder.name}</h2><p>{selectedFolder.routines.length} workout {selectedFolder.routines.length === 1 ? 'day' : 'days'}</p></div><div className="chooser-days">{selectedFolder.routines.map((routine, index) => <button type="button" className="chooser-day" onClick={() => start(routine)} key={routine.id}><span className="chooser-day-number">Day {index + 1}</span><span className="chooser-day-copy"><strong>{routine.name}</strong><small>{routine.exercises.length} {routine.exercises.length === 1 ? 'exercise' : 'exercises'}{muscleSummary(routine) ? ` · ${muscleSummary(routine)}` : ''}</small></span><span className="chooser-start">Start <span aria-hidden="true">→</span></span></button>)}{selectedFolder.routines.length === 0 && <p className="chooser-empty">No workout days in this routine yet.</p>}</div></section></>}{folders.length === 0 && <div className="empty">No routine required — use “Start empty” to add exercises as you go.</div>}</div>;
     }
-    const replaced = substituteIndex === null ? undefined : workout.exercises[substituteIndex];
     const addExercise = (exercise: Exercise) => {
         if (substituteIndex !== null && (!replaced || isSameExercise(replaced, exercise))) return;
         const next = { exercise_id: exercise.id, name: exercise.name, primary_muscle: exercise.primary_muscle, secondary_muscles: exercise.secondary_muscles, muscle_group: exercise.muscle_group,

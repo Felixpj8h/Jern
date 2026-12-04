@@ -226,6 +226,8 @@ it('replaces an exercise, restores its original data, and offers the last substi
     fireEvent.click(screen.getByRole('button', { name: /Substitute/ }));
     fireEvent.change(screen.getByLabelText('Search replacement exercise'), { target: { value: 'row' } });
     fireEvent.click(await screen.findByRole('button', { name: /Cable row.*Replace/ }));
+    // The search ranks exercises related to Bench press first.
+    expect(vi.mocked(api)).toHaveBeenCalledWith('/exercises?q=row&related_to=7', expect.anything());
     const saved = changed.mock.lastCall![0] as Workout;
     expect(saved.exercises).toHaveLength(1);
     expect(saved.exercises[0]).toMatchObject({ exercise_id: 8, name: 'Cable row', rest_seconds: 120, sets: [{ weight: 0, reps: 8 }, { weight: 0, reps: 10 }] });

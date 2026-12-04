@@ -1461,11 +1461,14 @@ def reject_ai_proposal(proposal_id: int, actor: ActorContext = Depends(get_actor
 
 
 @app.get("/api/v1/exercises", response_model=list[ExerciseOut])
-async def search_exercises(q: str = Query(""), db: Session = Depends(get_db)):
-    return search_exercise_catalogue(db, q, limit=12)
+async def search_exercises(q: str = Query(""), related_to: Optional[int] = Query(None), db: Session = Depends(get_db)):
+    # A select, unlike db.get, always applies the account's exercise scope.
+    source = db.scalar(select(Exercise).where(Exercise.id == related_to)) if related_to is not None else None
+    return search_exercise_catalogue(db, q, limit=12, related_to=source)
 
 
-def search_exercise_catalogue(db: Session, query: str, limit: int) -> list[dict]:
+def search_exercise_catalogue(db: Session, query: str, limit: int, related_to: Optional[Exercise] = None) -> list[dict]:
+    """Search by name. With related_to, exercises for the same muscle rank first and the exercise itself is left out."""
     words = query.lower().split()
     statement = select(Exercise)
     if words:
@@ -1483,12 +1486,26 @@ def search_exercise_catalogue(db: Session, query: str, limit: int) -> list[dict]
         if normalized in name: return (2, len(name))
         if any(alias.strip().lower() == normalized for alias in aliases.split(" ")): return (3, len(name))
         return (4, len(name))
+    source_muscle = canonical_muscle(related_to.primary_muscle) if related_to else ""
+    source_group = (related_to.muscle_group or group_for(source_muscle)) if related_to else None
+    def relation(exercise: Exercise) -> int:
+        muscle = canonical_muscle(exercise.primary_muscle)
+        if source_muscle and muscle == source_muscle: return 0
+        if source_group and (exercise.muscle_group or group_for(muscle)) == source_group: return 1
+        return 2
+    def rank(exercise: Exercise):
+        # An exact name match stays first. Otherwise related exercises come before closer name matches.
+        text = relevance(exercise)
+        return (text[0] != 0, relation(exercise), *text)
     matches = list(db.scalars(statement))
     matched_pushdowns = [item for item in matches if exercise_display_name(item.name) == PUSHDOWN_NAME]
     if matched_pushdowns:
         representative = next(iter(pushdown_exercises(db)), matched_pushdowns[0])
         matches = [item for item in matches if item not in matched_pushdowns] + [representative]
-    return [exercise_out(item) for item in sorted(matches, key=relevance)[:limit]]
+    if related_to:
+        replaced_name = exercise_display_name(related_to.name).lower()
+        matches = [item for item in matches if item.id != related_to.id and exercise_display_name(item.name).lower() != replaced_name]
+    return [exercise_out(item) for item in sorted(matches, key=rank)[:limit]]
 
 
 @app.post("/api/v1/exercises/custom", response_model=ExerciseOut)

@@ -972,6 +972,33 @@ def test_ambiguous_unlinked_exercise_names_are_not_matched():
     assert result["sessions"] == []
 
 
+def test_substitute_search_ranks_exercises_for_the_same_muscle_first():
+    reset_db()
+    with Session(engine) as db:
+        names = {"Lat pull-down": "Latissimus dorsi", "Shrug pull": "Trapezius", "Face pull": "Shoulders",
+                 "Rear fly": "Shoulders", "Cable chest fly": "Pectoralis major"}
+        for name, muscle in names.items():
+            main_module.store_exercise(db, name, "Cable", muscle)
+        # Bench press (chest) and Seated row (lats) come from reset_db.
+        bench_id, row_id = (db.scalar(select(main_module.Exercise.id).where(main_module.Exercise.name == name)) for name in ("Bench press", "Seated row"))
+        db.commit()
+
+    def search(query, related_to=None):
+        params = {"q": query} | ({"related_to": related_to} if related_to else {})
+        return [item["name"] for item in client.get("/api/v1/exercises", params=params).json() if item["name"] in names or item["name"] == "Seated row"]
+
+    assert search("fly") == ["Rear fly", "Cable chest fly"]
+    assert search("fly", bench_id) == ["Cable chest fly", "Rear fly"]
+    # Same muscle, then the same muscle group, then the rest.
+    assert search("pull") == ["Face pull", "Shrug pull", "Lat pull-down"]
+    assert search("pull", row_id) == ["Lat pull-down", "Shrug pull", "Face pull"]
+    # An exact name still comes first, and the replaced exercise is not offered.
+    assert search("face pull", row_id)[0] == "Face pull"
+    assert search("seated row") == ["Seated row"]
+    assert search("seated row", row_id) == []
+    assert search("pull", 999_999) == ["Face pull", "Shrug pull", "Lat pull-down"]
+
+
 def test_cable_pushdown_aliases_share_search_and_progress_without_breaking_old_ids():
     reset_db()
     with Session(engine) as db:

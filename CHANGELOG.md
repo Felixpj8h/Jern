@@ -1,5 +1,9 @@
 # Changelog
 
+## 4 December 2026
+
+- Substitute search now ranks exercises related to the one being replaced first: same primary muscle, then same muscle group, then the rest. Replacing Bench press and typing "fly" lists chest flys before rear-delt flys. An exact name match still comes first, and the replaced exercise is left out. `GET /api/v1/exercises` takes an optional `related_to` exercise ID for this. 
+
 ## 29 November 2026
 
 - Add Settings → Themes → **Interface size**. **Auto**, the default, keeps the current behavior and enlarges Jern to fill windows larger than 1440 × 810, about 178% on a 2560 × 1440 monitor. 90% to 175% sets a fixed size instead. The choice is saved for each screen on the device, so a laptop and an external monitor can use different sizes. Phone layouts are not affected, and a fixed size shrinks in narrow desktop windows so the desktop layout still fits. This change is local.
