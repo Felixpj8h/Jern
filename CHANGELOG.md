@@ -2,6 +2,8 @@
 
 ## 4 December 2026
 
+- Fix workout exercise search results sometimes hiding under the iOS keyboard in Add exercise and Substitute. iOS can update the visible screen area after its keyboard event without firing another, so the search sheet kept the old size. The app now rechecks every frame while typing and for a second after, which also fixes other phone dialogs sized to the keyboard. A Playwright test covers it. This fix is local.
+- Fix adding exercises in History → Analysis on phones. The comparison chips wrap so the search field and results stay accessible. This fix is local.
 - Substitute search now ranks exercises related to the one being replaced first: same primary muscle, then same muscle group, then the rest. Replacing Bench press and typing "fly" lists chest flys before rear-delt flys. An exact name match still comes first, and the replaced exercise is left out. `GET /api/v1/exercises` takes an optional `related_to` exercise ID for this. 
 
 ## 29 November 2026

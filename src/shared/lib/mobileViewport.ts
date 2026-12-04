@@ -1,4 +1,6 @@
 const KEYBOARD_MIN_HEIGHT = 120;
+// Keep checking this long after a text field loses focus, through the keyboard's closing animation.
+const KEYBOARD_CLOSE_CHECK_MS = 1000;
 
 function isAppleTouchDevice(): boolean {
   // iPadOS reports a Mac user agent, so recognise it by its touch points.
@@ -33,17 +35,20 @@ export function startMobileViewport(): void {
   let previousWidth = 0;
   let restingHeight = 0;
   let keyboardOpen = false;
+  let visibleTop = '';
+  let visibleHeight = '';
+  let checkUntil = 0;
 
   const clearKeyboard = () => {
     if (!keyboardOpen) return;
     keyboardOpen = false;
+    visibleTop = visibleHeight = '';
     root.removeAttribute('data-mobile-keyboard');
     root.style.removeProperty('--mobile-visible-top');
     root.style.removeProperty('--mobile-visible-height');
   };
 
-  const update = () => {
-    frame = 0;
+  const measure = (typing: boolean) => {
     if (!mobile.matches || Math.abs(viewport.scale - 1) > 0.01) {
       clearKeyboard();
       return;
@@ -54,8 +59,6 @@ export function startMobileViewport(): void {
       previousWidth = viewport.width;
       restingHeight = 0;
     }
-    const field = document.activeElement;
-    const typing = field?.matches(TEXT_FIELD) && !field.matches(':read-only, [inputmode="none"]');
     const height = viewport.height;
     const contracted = Math.max(restingHeight, root.clientHeight) - height >= KEYBOARD_MIN_HEIGHT;
     if (!contracted || (!typing && !keyboardOpen)) {
@@ -65,10 +68,29 @@ export function startMobileViewport(): void {
     }
 
     // Keep using the visible bounds through the keyboard's closing animation.
-    keyboardOpen = true;
-    root.style.setProperty('--mobile-visible-top', `${Math.max(0, viewport.offsetTop)}px`);
-    root.style.setProperty('--mobile-visible-height', `${height}px`);
-    root.setAttribute('data-mobile-keyboard', '');
+    // A root custom property restyles the whole page, so write only changed values.
+    const top = `${Math.max(0, viewport.offsetTop)}px`;
+    const visible = `${height}px`;
+    if (top !== visibleTop) root.style.setProperty('--mobile-visible-top', visibleTop = top);
+    if (visible !== visibleHeight) root.style.setProperty('--mobile-visible-height', visibleHeight = visible);
+    if (!keyboardOpen) {
+      keyboardOpen = true;
+      root.setAttribute('data-mobile-keyboard', '');
+    }
+  };
+
+  const update = () => {
+    frame = 0;
+    const field = document.activeElement;
+    const typing = Boolean(field?.matches(TEXT_FIELD) && !field.matches(':read-only, [inputmode="none"]'));
+    measure(typing);
+    // iOS can report stale bounds in a resize or scroll event and correct them
+    // later without another event (WebKit bugs 237851 and 218465). Fixed
+    // sheets would then stay sized for the old bounds and run under the
+    // keyboard, so check every frame while typing and as the keyboard closes.
+    const now = performance.now();
+    if (typing) checkUntil = now + KEYBOARD_CLOSE_CHECK_MS;
+    if (mobile.matches && now < checkUntil) schedule();
   };
 
   const schedule = () => {

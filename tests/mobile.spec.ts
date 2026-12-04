@@ -20,8 +20,9 @@ const workout = {
 
 // Desktop WebKit can emulate a phone viewport, but it has no iOS keyboard.
 // Simulate the visual viewport shrinking and panning without a layout resize.
-async function setVisualViewport(page: Page, height: number, offsetTop = 0, scale = 1) {
-  await page.evaluate(({ height, offsetTop, scale }) => {
+// iOS can also change these values later without an event, so the event is optional.
+async function setVisualViewport(page: Page, height: number, offsetTop = 0, scale = 1, dispatch = true) {
+  await page.evaluate(({ height, offsetTop, scale, dispatch }) => {
     const viewport = window.visualViewport!;
     const scroll = viewport.offsetTop !== offsetTop;
     Object.defineProperties(viewport, {
@@ -29,9 +30,9 @@ async function setVisualViewport(page: Page, height: number, offsetTop = 0, scal
       offsetTop: { configurable: true, value: offsetTop },
       scale: { configurable: true, value: scale },
     });
-    viewport.dispatchEvent(new Event(scroll ? 'scroll' : 'resize'));
+    if (dispatch) viewport.dispatchEvent(new Event(scroll ? 'scroll' : 'resize'));
     return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-  }, { height, offsetTop, scale });
+  }, { height, offsetTop, scale, dispatch });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -177,6 +178,33 @@ test('keeps substitution search and its results above the phone keyboard', async
   await expect(substitute).toBeFocused();
 });
 
+test('keeps exercise search results above a keyboard whose bounds change without an event', async ({ page }) => {
+  const results = Array.from({ length: 10 }, (_, index) => ({ id: index + 2, name: `Leg press variation ${index + 1}`, equipment: 'Machine' }));
+  await page.route('**/api/v1/workouts/active', route => route.fulfill({ json: [workout] }));
+  await page.route('**/api/v1/workouts/42', route => route.fulfill({ json: { ...workout, revision: 2 } }));
+  await page.route('**/api/v1/exercises?*', route => route.fulfill({ json: results }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Resume', exact: true }).tap();
+  await page.getByRole('button', { name: '＋ Add exercise' }).tap();
+  const dialog = page.getByRole('dialog', { name: 'Add exercise' });
+  const search = dialog.getByRole('searchbox');
+  await expect(search).toBeFocused();
+  await search.fill('leg press');
+  const lastResult = dialog.getByRole('button', { name: /variation 10/ });
+  await expect(lastResult).toBeAttached();
+  const bottom = async (locator: Locator) => { const box = (await locator.boundingBox())!; return box.y + box.height; };
+
+  // The keyboard's resize event arrives before iOS has panned to the field.
+  await setVisualViewport(page, 310);
+  await expect.poll(() => bottom(dialog)).toBeCloseTo(310, 0);
+  // iOS then pans and the keyboard grows, but no further event fires.
+  await setVisualViewport(page, 270, 120, 1, false);
+  await expect.poll(() => bottom(dialog)).toBeCloseTo(390, 0);
+  await expect.poll(async () => (await search.boundingBox())!.y).toBeGreaterThanOrEqual(120);
+  await lastResult.scrollIntoViewIfNeeded();
+  await expect.poll(() => bottom(lastResult)).toBeLessThanOrEqual(390);
+});
+
 for (const layout of ['phone', 'desktop'] as const) {
   test(`keeps an added exercise selected when the workout start is confirmed on ${layout}`, async ({ page }) => {
     const routine = {
@@ -226,6 +254,38 @@ for (const layout of ['phone', 'desktop'] as const) {
     await expect(overview.getByRole('button', { name: /Leg Press.*Selected/ })).toHaveAttribute('aria-current', 'step');
   });
 }
+
+test('adds an exercise to History Analysis on a narrow phone', async ({ page }) => {
+  const exercises = ['Bench press', 'Dumbbell shoulder press', 'Squat', 'Tricep pushdown'].map((name, index) => ({
+    exercise_id: index + 1,
+    name,
+    sets: [{ weight: 30, reps: 10 }],
+  }));
+  await page.route('**/api/v1/workouts', route => route.fulfill({ json: [{ ...workout, completed: true, exercises }] }));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'More pages' }).tap();
+  await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: /History/ }).tap();
+  await page.getByRole('tab', { name: 'Analysis' }).tap();
+
+  const analysis = page.getByRole('region', { name: 'Exercise analysis' });
+  await analysis.getByRole('button', { name: 'Remove Squat' }).tap();
+  const add = analysis.getByRole('button', { name: '＋ Add' });
+  await add.tap();
+  const search = analysis.getByRole('textbox', { name: 'Search exercises' });
+  await expect(search).toBeInViewport({ ratio: 0.95 });
+  await search.fill('pushdown');
+  const result = analysis.getByRole('button', { name: /Tricep pushdown.*1 sessions/ });
+  await result.scrollIntoViewIfNeeded();
+  await expect(search).toBeInViewport({ ratio: 0.95 });
+  await expect(result).toBeInViewport({ ratio: 0.95 });
+  await result.tap();
+
+  await expect(search).toBeHidden();
+  await expect(analysis.getByText('3 / 3 selected')).toBeVisible();
+  await expect(analysis.getByRole('button', { name: 'Remove Tricep pushdown' })).toBeVisible();
+  await expect(analysis.getByRole('button', { name: /Tricep pushdown, .*300 kg/ })).toBeVisible();
+});
 
 test('keeps the workout note and Save reachable with the keyboard open', async ({ page }) => {
   await page.route('**/api/v1/workouts', route => route.fulfill({ json: [{ ...workout, completed: true }] }));
