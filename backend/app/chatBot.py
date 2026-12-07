@@ -9,13 +9,15 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 from sqlalchemy import select
 
+from . import database
+from .models import AIChangeProposal, AIConversation, AIMessage, Exercise
 from .prompt import SYSTEM_PROMPT
 from .tools import TOOL_DECLARATIONS, execute_tool
 from .coach_logging import LOGGER
 from .topic_policy import classify
 
 if TYPE_CHECKING:
-    from .main import AIOutputLength
+    from .models import AIOutputLength
 
 MAX_TOOL_ROUNDS = 8
 MAX_OUTPUT_SCREEN_RETRIES = 1
@@ -65,7 +67,7 @@ def _model() -> str:
 
 
 def _client():
-    from . import main
+    from . import main  # The app object holds an optional test client factory.
     factory = getattr(main.app.state, "gemini_client_factory", None)
     if factory:
         return factory()
@@ -100,22 +102,21 @@ def _is_malformed_tool_call(error: Exception) -> bool:
 
 
 def _conversation_input(conversation_id: int, owner_email: str) -> list[dict]:
-    from . import main
-    with main.SessionLocal(info={"owner_email": owner_email}) as db:
-        conversation = db.get(main.AIConversation, conversation_id)
+    with database.SessionLocal(info={"owner_email": owner_email}) as db:
+        conversation = db.get(AIConversation, conversation_id)
         if not conversation:
             raise ValueError("Conversation not found")
-        messages = db.scalars(select(main.AIMessage).where(main.AIMessage.conversation_id == conversation_id, main.AIMessage.status == "completed").order_by(main.AIMessage.id.desc()).limit(8)).all()
+        messages = db.scalars(select(AIMessage).where(AIMessage.conversation_id == conversation_id, AIMessage.status == "completed").order_by(AIMessage.id.desc()).limit(8)).all()
         messages.reverse()
         training = execute_tool("get_training_summary", {"days": 14}, conversation_id, None, owner_email)
         routines = execute_tool("list_routines", {}, conversation_id, None, owner_email)
         pending = db.scalar(
-            select(main.AIChangeProposal)
+            select(AIChangeProposal)
             .where(
-                main.AIChangeProposal.conversation_id == conversation_id,
-                main.AIChangeProposal.status == "pending",
+                AIChangeProposal.conversation_id == conversation_id,
+                AIChangeProposal.status == "pending",
             )
-            .order_by(main.AIChangeProposal.id.desc())
+            .order_by(AIChangeProposal.id.desc())
             .limit(1)
         )
         pending_context = None
@@ -133,7 +134,7 @@ def _conversation_input(conversation_id: int, owner_email: str) -> list[dict]:
             ids = exercise_ids(payload)
             names = {
                 item.id: item.name
-                for item in db.scalars(select(main.Exercise).where(main.Exercise.id.in_(ids))).all()
+                for item in db.scalars(select(Exercise).where(Exercise.id.in_(ids))).all()
             } if ids else {}
             pending_context = {
                 "operation": pending.operation,
@@ -155,18 +156,17 @@ def _conversation_input(conversation_id: int, owner_email: str) -> list[dict]:
 
 def _classification_input(conversation_id: int, user_message_id: int, owner_email: str) -> dict:
     """Build owned request/history context for output screening, without an input gate."""
-    from . import main
-    with main.SessionLocal(info={"owner_email": owner_email}) as db:
-        if not db.get(main.AIConversation, conversation_id):
+    with database.SessionLocal(info={"owner_email": owner_email}) as db:
+        if not db.get(AIConversation, conversation_id):
             raise ValueError("Conversation not found")
-        latest = db.get(main.AIMessage, user_message_id)
+        latest = db.get(AIMessage, user_message_id)
         if not latest or latest.conversation_id != conversation_id or latest.role != "user":
             raise ValueError("User message not found")
-        recent = db.scalars(select(main.AIMessage).where(
-            main.AIMessage.conversation_id == conversation_id,
-            main.AIMessage.id < user_message_id,
-            main.AIMessage.status == "completed",
-        ).order_by(main.AIMessage.id.desc()).limit(CLASSIFICATION_HISTORY_MESSAGES + 1)).all()
+        recent = db.scalars(select(AIMessage).where(
+            AIMessage.conversation_id == conversation_id,
+            AIMessage.id < user_message_id,
+            AIMessage.status == "completed",
+        ).order_by(AIMessage.id.desc()).limit(CLASSIFICATION_HISTORY_MESSAGES + 1)).all()
         history = []
         remaining = CLASSIFICATION_HISTORY_CHARS
         history_truncated = len(recent) > CLASSIFICATION_HISTORY_MESSAGES
@@ -183,15 +183,15 @@ def _classification_input(conversation_id: int, user_message_id: int, owner_emai
 
         # Cards live outside the transcript. Only include cards already attached
         # to completed messages before this exact request, in this owned chat.
-        proposals = db.scalars(select(main.AIChangeProposal).join(
-            main.AIMessage, main.AIMessage.id == main.AIChangeProposal.message_id,
+        proposals = db.scalars(select(AIChangeProposal).join(
+            AIMessage, AIMessage.id == AIChangeProposal.message_id,
         ).where(
-            main.AIChangeProposal.conversation_id == conversation_id,
-            main.AIMessage.conversation_id == conversation_id,
-            main.AIMessage.id < user_message_id,
-            main.AIMessage.role == "assistant",
-            main.AIMessage.status == "completed",
-        ).order_by(main.AIMessage.id.desc(), main.AIChangeProposal.id.desc())
+            AIChangeProposal.conversation_id == conversation_id,
+            AIMessage.conversation_id == conversation_id,
+            AIMessage.id < user_message_id,
+            AIMessage.role == "assistant",
+            AIMessage.status == "completed",
+        ).order_by(AIMessage.id.desc(), AIChangeProposal.id.desc())
           .limit(CLASSIFICATION_PROPOSALS + 1)).all()
         cards = []
         remaining = CLASSIFICATION_PROPOSAL_CHARS
@@ -232,15 +232,14 @@ def _policy_reply(conversation_id: int, owner_email: str, assessment, stage: str
 
 
 def _save_assistant(conversation_id: int, owner_email: str, content: str, status: str, metadata: dict | None = None) -> int:
-    from . import main
-    with main.SessionLocal(info={"owner_email": owner_email}) as db:
-        conversation = db.get(main.AIConversation, conversation_id)
+    with database.SessionLocal(info={"owner_email": owner_email}) as db:
+        conversation = db.get(AIConversation, conversation_id)
         if not conversation:
             raise ValueError("Conversation not found")
-        message = main.AIMessage(conversation_id=conversation_id, role="assistant", content=content, status=status, provider_metadata=json.dumps(metadata or {}))
+        message = AIMessage(conversation_id=conversation_id, role="assistant", content=content, status=status, provider_metadata=json.dumps(metadata or {}))
         db.add(message)
         db.flush()
-        for proposal in db.scalars(select(main.AIChangeProposal).where(main.AIChangeProposal.conversation_id == conversation_id, main.AIChangeProposal.message_id.is_(None))).all():
+        for proposal in db.scalars(select(AIChangeProposal).where(AIChangeProposal.conversation_id == conversation_id, AIChangeProposal.message_id.is_(None))).all():
             proposal.message_id = message.id
         conversation.status = "idle"; conversation.updated_at = datetime.utcnow()
         db.commit(); db.refresh(message)
@@ -252,9 +251,8 @@ def _mark_interrupted(conversation_id: int, owner_email: str, content: str) -> N
 
 
 def _maybe_summarize(conversation_id: int, owner_email: str) -> None:
-    from . import main
-    with main.SessionLocal(info={"owner_email": owner_email}) as db:
-        messages = db.scalars(select(main.AIMessage).where(main.AIMessage.conversation_id == conversation_id, main.AIMessage.status == "completed").order_by(main.AIMessage.id)).all()
+    with database.SessionLocal(info={"owner_email": owner_email}) as db:
+        messages = db.scalars(select(AIMessage).where(AIMessage.conversation_id == conversation_id, AIMessage.status == "completed").order_by(AIMessage.id)).all()
         if len(messages) <= 16: return
         older = messages[:-8]
         transcript = "\n".join(f"{item.role}: {item.model_content}" for item in older)[-16000:]
@@ -262,8 +260,8 @@ def _maybe_summarize(conversation_id: int, owner_email: str) -> None:
         response = _client().interactions.create(model=_model(), store=False, input=f"Summarize this training-coach conversation for future continuity. Preserve goals, constraints, decisions, and unresolved questions. Do not add facts.\n\n{transcript}")
         summary = getattr(response, "output_text", "")
         if summary and classify({"response": summary}, "summary").permits:
-            with main.SessionLocal(info={"owner_email": owner_email}) as db:
-                conversation = db.get(main.AIConversation, conversation_id); conversation.summary = summary[:8000]; conversation.updated_at = datetime.utcnow(); db.commit()
+            with database.SessionLocal(info={"owner_email": owner_email}) as db:
+                conversation = db.get(AIConversation, conversation_id); conversation.summary = summary[:8000]; conversation.updated_at = datetime.utcnow(); db.commit()
     except Exception:
         LOGGER.error("AI conversation summarization failed conversation_id=%s", conversation_id)
 
@@ -276,7 +274,6 @@ def stream_coach_turn(
     *,
     output_length: AIOutputLength = "normal",
 ) -> Iterator[dict]:
-    from . import main
     assistant_text = ""
     round_index = -1
     yield {"type": "message.started", "user_message_id": user_message_id}

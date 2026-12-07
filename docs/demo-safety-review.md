@@ -12,7 +12,7 @@ Two availability issues should be addressed before enabling public access.
 ### P2: Forwarded IP spoofing bypasses the application rate limit
 
 Locations: `backend/Dockerfile:20`, `nginx.conf:31`,
-`backend/app/main.py:678`.
+`backend/app/auth.py` (`require_google_auth`).
 
 The backend starts Uvicorn with `--forwarded-allow-ips=*`. Nginx forwards
 `$proxy_add_x_forwarded_for`, preserving any address supplied by the visitor.

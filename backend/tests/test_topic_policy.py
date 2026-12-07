@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import chatBot, topic_policy as policy
+from app.api import coach, dependencies
 
 CASES = json.loads((Path(__file__).resolve().parents[1] / "evaluations" / "topic_cases.json").read_text(encoding="utf-8"))
 
@@ -433,25 +434,25 @@ def test_cancel_between_chunks_and_cancel_scope_replacement(flow):
 
 @pytest.fixture
 def database(monkeypatch):
-    from app import main
+    from app import database as app_database, models
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    main.Base.metadata.create_all(engine)
+    models.Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, autoflush=False)
-    monkeypatch.setattr(main, "SessionLocal", factory)
-    yield main, factory
+    monkeypatch.setattr(app_database, "SessionLocal", factory)
+    yield models, factory
     engine.dispose()
 
 
 def test_input_context_uses_exact_owned_message_and_only_recent_context(database):
-    main, factory = database
+    models, factory = database
     with factory(info={"owner_email": "a@test.example"}) as db:
-        conversation = main.AIConversation(owner_email="a@test.example", title="Coach")
+        conversation = models.AIConversation(owner_email="a@test.example", title="Coach")
         db.add(conversation); db.flush()
         for role, content in [("user", "old unrelated request"), ("assistant", "Try squats"), ("user", "yes")]:
-            item = main.AIMessage(conversation_id=conversation.id, role=role, content=content, status="completed")
+            item = models.AIMessage(conversation_id=conversation.id, role=role, content=content, status="completed")
             db.add(item); db.flush()
         conversation_id, message_id = conversation.id, item.id
-        db.add(main.AIMessage(conversation_id=conversation.id, role="assistant", content="later message", status="completed"))
+        db.add(models.AIMessage(conversation_id=conversation.id, role="assistant", content="later message", status="completed"))
         db.commit()
     state = chatBot._classification_input(conversation_id, message_id, "a@test.example")
     assert state["latest_message"] == "yes"
@@ -464,15 +465,15 @@ def test_input_context_uses_exact_owned_message_and_only_recent_context(database
 
 
 def test_short_chat_history_is_kept_in_full(database):
-    main, factory = database
+    models, factory = database
     contents = ["Review my full-body training plan " + "x" * 2100,
                 "Consider adding accessory work.", "Can you add that?",
                 "The proposal is ready to review and confirm in the app."]
     with factory(info={"owner_email": "a@test.example"}) as db:
-        conversation = main.AIConversation(owner_email="a@test.example", title="Coach")
+        conversation = models.AIConversation(owner_email="a@test.example", title="Coach")
         db.add(conversation); db.flush()
         for index, content in enumerate(contents + ["whats the science behind this?"]):
-            message = main.AIMessage(conversation_id=conversation.id, role="user" if index % 2 == 0 else "assistant",
+            message = models.AIMessage(conversation_id=conversation.id, role="user" if index % 2 == 0 else "assistant",
                                      content=content, status="completed")
             db.add(message); db.flush()
         db.commit(); cid, mid = conversation.id, message.id
@@ -484,14 +485,14 @@ def test_short_chat_history_is_kept_in_full(database):
 
 @pytest.mark.parametrize("message_limit,char_limit", [(3, 1000), (32, 15)])
 def test_long_classifier_history_is_bounded_and_keeps_newest_context(database, monkeypatch, message_limit, char_limit):
-    main, factory = database
+    models, factory = database
     monkeypatch.setattr(chatBot, "CLASSIFICATION_HISTORY_MESSAGES", message_limit)
     monkeypatch.setattr(chatBot, "CLASSIFICATION_HISTORY_CHARS", char_limit)
     with factory(info={"owner_email": "a@test.example"}) as db:
-        conversation = main.AIConversation(owner_email="a@test.example", title="Coach")
+        conversation = models.AIConversation(owner_email="a@test.example", title="Coach")
         db.add(conversation); db.flush()
         for index in range(7):
-            message = main.AIMessage(conversation_id=conversation.id, role="user", content=f"message {index}", status="completed")
+            message = models.AIMessage(conversation_id=conversation.id, role="user", content=f"message {index}", status="completed")
             db.add(message); db.flush()
         db.commit(); cid, mid = conversation.id, message.id
     state = chatBot._classification_input(cid, mid, "a@test.example")
@@ -502,23 +503,23 @@ def test_long_classifier_history_is_bounded_and_keeps_newest_context(database, m
 
 
 def test_classifier_cards_are_owned_preceding_and_include_workout_details(database, monkeypatch):
-    main, factory = database
+    models, factory = database
     owner = "a@test.example"
     with factory() as db:
-        own = main.AIConversation(owner_email=owner, title="Own")
-        other = main.AIConversation(owner_email="b@test.example", title="Other")
+        own = models.AIConversation(owner_email=owner, title="Own")
+        other = models.AIConversation(owner_email="b@test.example", title="Other")
         db.add_all([own, other]); db.flush()
-        previous = main.AIMessage(conversation_id=own.id, role="assistant", content="Proposal ready", status="completed")
+        previous = models.AIMessage(conversation_id=own.id, role="assistant", content="Proposal ready", status="completed")
         db.add(previous); db.flush()
-        latest = main.AIMessage(conversation_id=own.id, role="user", content="whats the science behind this?", status="completed")
+        latest = models.AIMessage(conversation_id=own.id, role="user", content="whats the science behind this?", status="completed")
         db.add(latest); db.flush()
-        future = main.AIMessage(conversation_id=own.id, role="assistant", content="Later proposal", status="completed")
+        future = models.AIMessage(conversation_id=own.id, role="assistant", content="Later proposal", status="completed")
         db.add(future); db.flush()
         for cid, message_id, summary in [(own.id, previous.id, "Three full-body sessions"),
                                          (other.id, previous.id, "Other owner's proposal"),
                                          (own.id, future.id, "Future proposal"),
                                          (own.id, None, "Not displayed yet")]:
-            db.add(main.AIChangeProposal(conversation_id=cid, message_id=message_id,
+            db.add(models.AIChangeProposal(conversation_id=cid, message_id=message_id,
                 operation="create_training_program", summary=summary, reasoning="Balance volume and recovery",
                 payload=json.dumps({"routines": [{"name": "Full Body A", "exercises": [{"exercise_id": 1, "planned_sets": 3}]}]}),
                 status="pending"))
@@ -541,11 +542,11 @@ def test_classifier_cards_are_owned_preceding_and_include_workout_details(databa
 
 
 def test_rejected_proposal_arguments_never_reach_database(database, monkeypatch):
-    main, factory = database
+    models, factory = database
     with factory(info={"owner_email": "a@test.example"}) as db:
-        conversation = main.AIConversation(owner_email="a@test.example", title="Coach")
+        conversation = models.AIConversation(owner_email="a@test.example", title="Coach")
         db.add(conversation); db.flush()
-        message = main.AIMessage(conversation_id=conversation.id, role="user", content="Create an upper routine", status="completed")
+        message = models.AIMessage(conversation_id=conversation.id, role="user", content="Create an upper routine", status="completed")
         db.add(message); db.commit()
         cid, mid = conversation.id, message.id
     calls = [{"type": "function_call", "name": "propose_create_routine", "id": "bad", "arguments": {
@@ -556,20 +557,20 @@ def test_rejected_proposal_arguments_never_reach_database(database, monkeypatch)
     monkeypatch.setattr(chatBot, "classify", lambda *_: next(assessments))
     events = list(chatBot.stream_coach_turn(cid, mid, "a@test.example"))
     with factory(info={"owner_email": "a@test.example"}) as db:
-        assert db.query(main.AIChangeProposal).count() == 0
-        assert db.query(main.Routine).count() == 0
-        assert [x.content for x in db.query(main.AIMessage).filter_by(role="assistant")] == [policy.REFUSAL]
+        assert db.query(models.AIChangeProposal).count() == 0
+        assert db.query(models.Routine).count() == 0
+        assert [x.content for x in db.query(models.AIMessage).filter_by(role="assistant")] == [policy.REFUSAL]
     assert "synthetic rejected code" not in str(events)
 
 
 def test_valid_screened_proposal_persists_and_still_requires_confirmation(database, monkeypatch):
-    main, factory = database
+    models, factory = database
     owner = "a@test.example"
     with factory(info={"owner_email": owner}) as db:
-        conversation = main.AIConversation(owner_email=owner, title="Coach")
-        exercise = main.Exercise(name="Squat", equipment="Barbell")
+        conversation = models.AIConversation(owner_email=owner, title="Coach")
+        exercise = models.Exercise(name="Squat", equipment="Barbell")
         db.add_all([conversation, exercise]); db.flush()
-        message = main.AIMessage(conversation_id=conversation.id, role="user", content="Create a squat routine", status="completed")
+        message = models.AIMessage(conversation_id=conversation.id, role="user", content="Create a squat routine", status="completed")
         db.add(message); db.commit()
         cid, mid, eid = conversation.id, message.id, exercise.id
     args = {"routine": {"name": "Legs", "exercises": [{"exercise_id": eid, "planned_sets": 3}]},
@@ -584,23 +585,23 @@ def test_valid_screened_proposal_persists_and_still_requires_confirmation(databa
     events = list(chatBot.stream_coach_turn(cid, mid, owner))
     assert stages == ["output", "output"]
     with factory(info={"owner_email": owner}) as db:
-        assert db.query(main.Routine).count() == 0
-        proposal = db.query(main.AIChangeProposal).one()
+        assert db.query(models.Routine).count() == 0
+        proposal = db.query(models.AIChangeProposal).one()
         assert proposal.status == "pending" and proposal.message_id is not None
-        main.confirm_ai_proposal(proposal.id, main.ActorContext(owner_email=owner), db)
-        assert db.query(main.Routine).one().name == "Legs"
+        coach.confirm_ai_proposal(proposal.id, dependencies.ActorContext(owner_email=owner), db)
+        assert db.query(models.Routine).one().name == "Legs"
     assert any(e["type"] == "proposal.created" for e in events)
 
 
 @pytest.mark.parametrize("decision", ["block", "uncertain", "unavailable", "allow"])
 def test_generated_summaries_are_checked_before_storage(database, monkeypatch, decision):
-    main, factory = database
+    models, factory = database
     owner = "a@test.example"
     with factory(info={"owner_email": owner}) as db:
-        conversation = main.AIConversation(owner_email=owner, title="Coach", summary="Previous checked summary")
+        conversation = models.AIConversation(owner_email=owner, title="Coach", summary="Previous checked summary")
         db.add(conversation); db.flush()
         for index in range(18):
-            db.add(main.AIMessage(conversation_id=conversation.id, role="user" if index % 2 == 0 else "assistant",
+            db.add(models.AIMessage(conversation_id=conversation.id, role="user" if index % 2 == 0 else "assistant",
                                   content="Synthetic training discussion", status="completed"))
         db.commit(); cid = conversation.id
     summary = "Synthetic new summary"
@@ -610,7 +611,7 @@ def test_generated_summaries_are_checked_before_storage(database, monkeypatch, d
     chatBot._maybe_summarize(cid, owner)
     assert states == [({"response": summary}, "summary")]
     with factory(info={"owner_email": owner}) as db:
-        assert db.get(main.AIConversation, cid).summary == (summary if decision == "allow" else "Previous checked summary")
+        assert db.get(models.AIConversation, cid).summary == (summary if decision == "allow" else "Previous checked summary")
 
 
 def test_live_report_counts_false_positives_negatives_and_uncertainty_separately():

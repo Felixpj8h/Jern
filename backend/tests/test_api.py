@@ -9,17 +9,21 @@ from time import time
 import pytest
 
 from sqlalchemy import create_engine, select
+from fastapi import Request
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.main as main_module
-from app import chatBot, topic_policy
-from app.main import Base, app, group_for
+from app import auth, chatBot, config, database, models, topic_policy
+from app.domain import catalogue
+from app.domain.muscles import group_for
+from app.main import app
+from app.models import Base
 
 
 _test_database = tempfile.TemporaryDirectory(prefix="jern-api-tests-")
 engine = create_engine(f"sqlite:///{Path(_test_database.name) / 'workout_tracker.db'}", connect_args={"check_same_thread": False})
-main_module.engine = engine
-main_module.SessionLocal = sessionmaker(bind=engine, autoflush=False, info={"owner_email": "test@example.com"})
+database.engine = engine
+database.SessionLocal = sessionmaker(bind=engine, autoflush=False, info={"owner_email": "test@example.com"})
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -65,13 +69,13 @@ def test_all_wger_muscles_map_to_dashboard_groups():
 
 
 def reset_db():
-    main_module.RATE_LIMIT_BUCKETS.clear()
+    auth.RATE_LIMIT_BUCKETS.clear()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
-    app.router.on_startup[0]()
-    with main_module.SessionLocal() as db:
-        main_module.store_exercise(db, "Bench press", "Barbell", "Pectoralis major")
-        main_module.store_exercise(db, "Seated row", "Cable", "Latissimus dorsi")
+    main_module.startup()
+    with database.SessionLocal() as db:
+        catalogue.store_exercise(db, "Bench press", "Barbell", "Pectoralis major")
+        catalogue.store_exercise(db, "Seated row", "Cable", "Latissimus dorsi")
         db.commit()
 
 
@@ -114,8 +118,8 @@ def test_workout_substitution_snapshot_survives_resume_and_is_removed_on_finish(
 def test_calendar_day_labels_are_reusable_and_do_not_change_workouts():
     reset_db()
     day = "2026-09-30"
-    with main_module.SessionLocal() as db:
-        db.add(main_module.Workout(name="Upper", performed_on=main_module.date.fromisoformat(day), completed=True))
+    with database.SessionLocal() as db:
+        db.add(models.Workout(name="Upper", performed_on=date.fromisoformat(day), completed=True))
         db.commit()
     first = client.post("/api/v1/calendar/labels", json={"name": " Sick ", "color": "rose"}).json()
     second = client.post("/api/v1/calendar/labels", json={"name": "Travel", "color": "sky"}).json()
@@ -143,7 +147,7 @@ def test_calendar_day_labels_are_reusable_and_do_not_change_workouts():
 def test_calendar_labels_are_private_to_each_account():
     reset_db()
     with Session(engine) as db:
-        other = main_module.CalendarLabel(owner_email="other@example.com", name="Private", color="violet")
+        other = models.CalendarLabel(owner_email="other@example.com", name="Private", color="violet")
         db.add(other)
         db.commit()
         other_id = other.id
@@ -252,8 +256,8 @@ def shared_workout_payload():
 
 def test_shared_workout_import_preserves_targets_and_resolves_local_exercises():
     reset_db()
-    with main_module.SessionLocal() as db:
-        original = db.scalar(main_module.select(main_module.Exercise).where(main_module.Exercise.name == "Bench press"))
+    with database.SessionLocal() as db:
+        original = db.scalar(select(models.Exercise).where(models.Exercise.name == "Bench press"))
         original_id, original_muscle = original.id, original.primary_muscle
     response = client.post("/api/v1/routines/import", json=shared_workout_payload())
     assert response.status_code == 200
@@ -264,8 +268,8 @@ def test_shared_workout_import_preserves_targets_and_resolves_local_exercises():
     assert imported["exercises"][0]["target_weight"] == 60
     assert imported["exercises"][0]["target_reps_max"] == 10
     assert imported["exercises"][1]["rest_seconds"] == 0
-    with main_module.SessionLocal() as db:
-        assert db.get(main_module.Exercise, original_id).primary_muscle == original_muscle
+    with database.SessionLocal() as db:
+        assert db.get(models.Exercise, original_id).primary_muscle == original_muscle
     folders = client.get("/api/v1/folders").json()
     assert folders[0]["name"] == "Imported workouts"
     assert folders[0]["routines"][0]["id"] == imported["id"]
@@ -326,15 +330,15 @@ def test_completed_workout_note_can_be_saved_and_read():
 
 def test_dashboard_counts_sets_for_each_individual_muscle_worked():
     reset_db()
-    with main_module.SessionLocal() as db:
-        exercise = db.scalar(main_module.select(main_module.Exercise).where(main_module.Exercise.name == "Bench press"))
+    with database.SessionLocal() as db:
+        exercise = db.scalar(select(models.Exercise).where(models.Exercise.name == "Bench press"))
         exercise.secondary_muscles = "Anterior deltoid|Triceps brachii"
         db.commit()
         exercise_id = exercise.id
-    draft = client.post("/api/v1/workouts/draft", json={"name": "Push", "performed_on": str(main_module.date.today())}).json()
+    draft = client.post("/api/v1/workouts/draft", json={"name": "Push", "performed_on": str(date.today())}).json()
     client.put(f"/api/v1/workouts/{draft['id']}", json={
         "revision": draft["revision"],
-        "name": "Push", "performed_on": str(main_module.date.today()),
+        "name": "Push", "performed_on": str(date.today()),
         "exercises": [{"exercise_id": exercise_id, "sets": [{"weight": 60, "reps": 8}] * 3}],
     })
     sets = {item["name"]: item["current_week_sets"] for item in client.get("/api/v1/dashboard").json()["sets_by_muscle"]}
@@ -470,6 +474,14 @@ def test_set_completion_survives_autosave_resume_and_finish():
     assert finished['exercises'][0]['sets'][0]['weight'] == 22.5
 
 
+def test_app_lifespan_runs_startup_once(monkeypatch):
+    calls = []
+    monkeypatch.setattr(main_module, "startup", lambda: calls.append("startup"))
+    with TestClient(app):
+        assert calls == ["startup"]
+    assert calls == ["startup"]
+
+
 def test_legacy_sqlite_sets_gain_completion_without_losing_values():
     reset_db()
     created = client.post('/api/v1/workouts', json={'name': 'Legacy', 'performed_on': '2026-10-18', 'exercises': [
@@ -485,7 +497,7 @@ def test_legacy_sqlite_sets_gain_completion_without_losing_values():
 
 def test_folders_never_refreshes_wger(monkeypatch):
     reset_db()
-    monkeypatch.setattr(main_module, "sync_wger_catalogue", lambda _db: (_ for _ in ()).throw(AssertionError("unexpected refresh")))
+    monkeypatch.setattr(catalogue, "sync_wger_catalogue", lambda _db: (_ for _ in ()).throw(AssertionError("unexpected refresh")))
     response = client.get("/api/v1/folders")
     assert response.status_code == 200
 
@@ -507,18 +519,18 @@ def test_background_catalogue_refresh_uses_its_own_session_and_starts_once(monke
             calls.append("rollback")
 
     fake_session = FakeSession()
-    monkeypatch.setattr(main_module, "SessionLocal", lambda **_kwargs: fake_session)
+    monkeypatch.setattr(database, "SessionLocal", lambda **_kwargs: fake_session)
     def refresh(db):
         calls.append(db)
         started.set()
         release.wait(timeout=2)
 
-    monkeypatch.setattr(main_module, "sync_wger_catalogue", refresh)
-    main_module.CATALOGUE_REFRESH_THREAD = None
+    monkeypatch.setattr(catalogue, "sync_wger_catalogue", refresh)
+    catalogue.CATALOGUE_REFRESH_THREAD = None
 
-    first = main_module.start_catalogue_refresh_background()
+    first = catalogue.start_catalogue_refresh_background()
     assert started.wait(timeout=2)
-    second = main_module.start_catalogue_refresh_background()
+    second = catalogue.start_catalogue_refresh_background()
     release.set()
     first.join(timeout=2)
 
@@ -535,18 +547,18 @@ def test_background_catalogue_failure_is_contained(monkeypatch):
         def rollback(self): self.rolled_back = True
 
     session = FailingSession()
-    monkeypatch.setattr(main_module, "SessionLocal", lambda **_kwargs: session)
-    monkeypatch.setattr(main_module, "sync_wger_catalogue", lambda _db: (_ for _ in ()).throw(ValueError("bad catalogue")))
+    monkeypatch.setattr(database, "SessionLocal", lambda **_kwargs: session)
+    monkeypatch.setattr(catalogue, "sync_wger_catalogue", lambda _db: (_ for _ in ()).throw(ValueError("bad catalogue")))
 
-    main_module.refresh_wger_catalogue_background()
+    catalogue.refresh_wger_catalogue_background()
 
     assert session.rolled_back is True
 
 
 def test_muscle_labels_are_normalized_and_not_rewrapped():
     reset_db()
-    with main_module.SessionLocal() as db:
-        exercise = db.scalar(main_module.select(main_module.Exercise).where(main_module.Exercise.name == "Bench press"))
+    with database.SessionLocal() as db:
+        exercise = db.scalar(select(models.Exercise).where(models.Exercise.name == "Bench press"))
         exercise.primary_muscle = "Primary: Primary: Chest · Secondary: Shoulders, Triceps"
         exercise.secondary_muscles = "Secondary: Shoulders|Triceps|Shoulders"
         db.commit()
@@ -596,11 +608,11 @@ def test_ai_retry_reuses_latest_user_message(monkeypatch):
     reset_db()
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     conversation = client.post("/api/v1/ai/conversations", json={"title": "Coach"}).json()
-    with main_module.SessionLocal() as db:
-        db.add(main_module.AIMessage(conversation_id=conversation["id"], role="user", content="Help my jump", status="completed"))
+    with database.SessionLocal() as db:
+        db.add(models.AIMessage(conversation_id=conversation["id"], role="user", content="Help my jump", status="completed"))
         db.flush()
-        user_id = db.scalar(main_module.select(main_module.AIMessage.id).where(main_module.AIMessage.conversation_id == conversation["id"], main_module.AIMessage.role == "user"))
-        db.add(main_module.AIMessage(conversation_id=conversation["id"], role="assistant", content="", status="failed"))
+        user_id = db.scalar(select(models.AIMessage.id).where(models.AIMessage.conversation_id == conversation["id"], models.AIMessage.role == "user"))
+        db.add(models.AIMessage(conversation_id=conversation["id"], role="assistant", content="", status="failed"))
         db.commit()
     app.state.gemini_client_factory = _FakeGeminiClient
     response = client.post(f"/api/v1/ai/conversations/{conversation['id']}/retry", json={"user_message_id": user_id})
@@ -686,7 +698,7 @@ def test_health_coach_shows_question_and_reuses_readings_on_retry(monkeypatch):
     assert "relevant evidence, tradeoffs, and practical next steps in more detail" in system_instructions[1]
     for model_input in model_inputs:
         transcript = json.loads(model_input.split('<recent_messages untrusted_data="true">\n')[1].split('\n</recent_messages>')[0])
-        visible, readings = transcript[0]["content"].split(main_module.HEALTH_COACH_CONTEXT_SEPARATOR)
+        visible, readings = transcript[0]["content"].split(models.HEALTH_COACH_CONTEXT_SEPARATOR)
         assert visible == question
         assert json.loads(readings) == health_context
 
@@ -695,9 +707,9 @@ def test_legacy_health_coach_message_shows_only_question():
     reset_db()
     conversation = client.post("/api/v1/ai/conversations", json={}).json()
     question = "Review my sleep."
-    raw = question + main_module.HEALTH_COACH_CONTEXT_SEPARATOR + '{"days":[{"date":"2026-11-18","sleep_minutes":530}]}'
-    with main_module.SessionLocal() as db:
-        message = main_module.AIMessage(conversation_id=conversation["id"], role="user", content=raw)
+    raw = question + models.HEALTH_COACH_CONTEXT_SEPARATOR + '{"days":[{"date":"2026-11-18","sleep_minutes":530}]}'
+    with database.SessionLocal() as db:
+        message = models.AIMessage(conversation_id=conversation["id"], role="user", content=raw)
         db.add(message)
         db.commit()
         assert message.model_content == raw
@@ -714,16 +726,16 @@ def test_authentication_fails_closed(monkeypatch):
     try:
         assert client.get("/api/v1/session").status_code == 401
 
-        monkeypatch.setattr(main_module.id_token, "verify_oauth2_token", lambda *_args: (_ for _ in ()).throw(ValueError("bad audience")))
+        monkeypatch.setattr(auth.id_token, "verify_oauth2_token", lambda *_args: (_ for _ in ()).throw(ValueError("bad audience")))
         assert client.get("/api/v1/session", headers={"Authorization": "Bearer invalid"}).status_code == 401
 
-        monkeypatch.setattr(main_module.id_token, "verify_oauth2_token", lambda *_args: {"email": "allowed@example.com", "email_verified": False})
+        monkeypatch.setattr(auth.id_token, "verify_oauth2_token", lambda *_args: {"email": "allowed@example.com", "email_verified": False})
         assert client.get("/api/v1/session", headers={"Authorization": "Bearer token"}).status_code == 403
 
-        monkeypatch.setattr(main_module.id_token, "verify_oauth2_token", lambda *_args: {"email": "other@example.com", "email_verified": True})
+        monkeypatch.setattr(auth.id_token, "verify_oauth2_token", lambda *_args: {"email": "other@example.com", "email_verified": True})
         assert client.get("/api/v1/session", headers={"Authorization": "Bearer token"}).status_code == 403
 
-        monkeypatch.setattr(main_module.id_token, "verify_oauth2_token", lambda *_args: {"email": "allowed@example.com", "email_verified": True, "name": "Allowed Person", "given_name": "Allowed", "picture": "https://lh3.googleusercontent.com/avatar"})
+        monkeypatch.setattr(auth.id_token, "verify_oauth2_token", lambda *_args: {"email": "allowed@example.com", "email_verified": True, "name": "Allowed Person", "given_name": "Allowed", "picture": "https://lh3.googleusercontent.com/avatar"})
         response = client.get("/api/v1/session", headers={"Authorization": "Bearer token"})
         assert response.status_code == 200
         assert response.json() == {"email": "allowed@example.com", "name": "Allowed Person", "given_name": "Allowed", "picture": "https://lh3.googleusercontent.com/avatar"}
@@ -740,24 +752,24 @@ def test_browser_session_survives_google_token_expiry_and_logout(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "client.apps.googleusercontent.com")
     monkeypatch.setenv("ALLOWED_EMAILS", "allowed@example.com")
     verify = lambda *_args: {"email": "allowed@example.com", "email_verified": True, "name": "Allowed Person"}
-    monkeypatch.setattr(main_module.id_token, "verify_oauth2_token", verify)
+    monkeypatch.setattr(auth.id_token, "verify_oauth2_token", verify)
     try:
         with TestClient(app) as browser:
             before = int(time())
             response = browser.get("/api/v1/session", headers={"Authorization": "Bearer google-token"})
             after = int(time())
             assert response.status_code == 200
-            cookie = SimpleCookie(response.headers["set-cookie"])[main_module.SESSION_COOKIE]
+            cookie = SimpleCookie(response.headers["set-cookie"])[auth.SESSION_COOKIE]
             seven_days = 7 * 24 * 60 * 60
             assert cookie["httponly"] and cookie["samesite"] == "lax"
             assert int(cookie["max-age"]) == seven_days
 
-            monkeypatch.setattr(main_module.id_token, "verify_oauth2_token", lambda *_args: (_ for _ in ()).throw(ValueError("expired")))
+            monkeypatch.setattr(auth.id_token, "verify_oauth2_token", lambda *_args: (_ for _ in ()).throw(ValueError("expired")))
             restored = browser.get("/api/v1/session")
             assert restored.status_code == 200
             assert "set-cookie" not in restored.headers
-            with main_module.SessionLocal() as db:
-                expires = db.scalars(select(main_module.BrowserSession.expires)).one()
+            with database.SessionLocal() as db:
+                expires = db.scalars(select(models.BrowserSession.expires)).one()
                 assert before + seven_days <= expires <= after + seven_days
             assert browser.get("/api/v1/dashboard").status_code == 200
             entry = {"recorded_on": "2026-09-28", "weight": 80}
@@ -774,7 +786,7 @@ def test_personal_data_is_isolated_between_allowlisted_users():
     app.state.test_user_email = "alice@example.com"
     folder = client.post("/api/v1/folders", json={"name": "Alice"}).json()
     conversation = client.post("/api/v1/ai/conversations", json={"title": "Private"}).json()
-    client.post("/api/v1/bodyweight", json={"recorded_on": str(main_module.date.today()), "weight": 70})
+    client.post("/api/v1/bodyweight", json={"recorded_on": str(date.today()), "weight": 70})
 
     app.state.test_user_email = "bob@example.com"
     try:
@@ -792,7 +804,7 @@ def test_request_size_and_rate_limit_responses_include_expected_metadata(monkeyp
     too_large = client.post("/api/v1/folders", content=b"{}", headers={"Content-Length": "1048577"})
     assert too_large.status_code == 413
 
-    monkeypatch.setattr(main_module, "_rate_limit", lambda *_args, **_kwargs: 17)
+    monkeypatch.setattr(auth, "_rate_limit", lambda *_args, **_kwargs: 17)
     limited = client.get("/api/v1/folders")
     assert limited.status_code == 429
     assert limited.headers["Retry-After"] == "17"
@@ -812,8 +824,8 @@ def test_ai_routine_proposal_requires_confirmation():
     assert applied.status_code == 200
     assert applied.json()["status"] == "applied"
     assert client.post(f"/api/v1/ai/proposals/{result['proposal_id']}/confirm").status_code == 200
-    with main_module.SessionLocal() as db:
-        assert db.scalar(main_module.select(main_module.Routine).where(main_module.Routine.name == "AI Push")) is not None
+    with database.SessionLocal() as db:
+        assert db.scalar(select(models.Routine).where(models.Routine.name == "AI Push")) is not None
 
 
 def test_ai_reject_and_stale_routine_proposal():
@@ -838,8 +850,8 @@ def test_ai_message_rejects_missing_configuration_and_concurrent_turn(monkeypatc
     monkeypatch.delenv("GEMINI_API_KEY", raising=False); monkeypatch.delenv("GEMINI_MODEL", raising=False)
     assert client.post(f"/api/v1/ai/conversations/{conversation['id']}/messages", json={"content": "Review my plan"}).status_code == 503
     monkeypatch.setenv("GEMINI_API_KEY", "test"); monkeypatch.setenv("GEMINI_MODEL", "test-model")
-    with main_module.SessionLocal() as db:
-        item = db.get(main_module.AIConversation, conversation["id"]); item.status = "generating"; item.updated_at = main_module.datetime.utcnow(); db.commit()
+    with database.SessionLocal() as db:
+        item = db.get(models.AIConversation, conversation["id"]); item.status = "generating"; item.updated_at = datetime.utcnow(); db.commit()
     assert client.post(f"/api/v1/ai/conversations/{conversation['id']}/messages", json={"content": "Review my plan"}).status_code == 409
 
 
@@ -903,16 +915,16 @@ def test_import_shared_folder_preserves_all_days_and_rejects_partial_invalid_inp
     ("development", "localhost", "127.0.0.1", "https://external.example", False),
 ])
 def test_local_auth_bypass_is_limited_to_loopback_development(monkeypatch, environment, host, peer, origin, expected):
-    monkeypatch.setattr(main_module, "APP_ENV", environment)
+    monkeypatch.setattr(config, "APP_ENV", environment)
     headers = [(b"host", host.encode())]
     if origin:
         headers.append((b"origin", origin.encode()))
-    request = main_module.Request({"type": "http", "method": "GET", "path": "/api/v1/session",
+    request = Request({"type": "http", "method": "GET", "path": "/api/v1/session",
                                    "scheme": "http", "server": (host, 8000),
                                    "client": (peer, 12345), "headers": headers, "query_string": b""})
-    assert main_module.is_local_development_request(request) is expected
+    assert auth.is_local_development_request(request) is expected
     if expected:
-        assert main_module.authenticate_request(request)["email"] == "local@workout.local"
+        assert auth.authenticate_request(request)["email"] == "local@workout.local"
 
 
 @pytest.mark.parametrize("current_linked", [True, False])
@@ -947,9 +959,9 @@ def test_last_weight_orders_same_day_sessions_and_excludes_other_exercise_ids():
         }).json()
         ids.append(response["id"])
     # A different explicitly linked exercise must never match by display name.
-    with main_module.SessionLocal() as db:
-        foreign = main_module.Workout(name="Different exercise", performed_on=main_module.date(2026, 10, 19), completed=True)
-        foreign.exercises = [main_module.WorkoutExercise(cached_exercise_id=other["id"], name=exercise["name"], position=0, sets=[main_module.WorkoutSet(weight=100, reps=8, position=0)])]
+    with database.SessionLocal() as db:
+        foreign = models.Workout(name="Different exercise", performed_on=date(2026, 10, 19), completed=True)
+        foreign.exercises = [models.WorkoutExercise(cached_exercise_id=other["id"], name=exercise["name"], position=0, sets=[models.WorkoutSet(weight=100, reps=8, position=0)])]
         db.add(foreign)
         db.commit()
     single = client.get(f"/api/v1/exercises/{exercise['id']}/progress").json()
@@ -964,8 +976,8 @@ def test_last_weight_orders_same_day_sessions_and_excludes_other_exercise_ids():
 def test_ambiguous_unlinked_exercise_names_are_not_matched():
     reset_db()
     exercise = client.get("/api/v1/exercises").json()[0]
-    with main_module.SessionLocal() as db:
-        db.add(main_module.Exercise(name=exercise["name"], equipment="Different equipment"))
+    with database.SessionLocal() as db:
+        db.add(models.Exercise(name=exercise["name"], equipment="Different equipment"))
         db.commit()
     client.post("/api/v1/workouts", json={"name": "Legacy", "performed_on": "2026-10-18", "exercises": [{"name": exercise["name"], "sets": [{"weight": 80, "reps": 8}]}]})
     result = client.get(f"/api/v1/exercises/{exercise['id']}/progress").json()
@@ -978,9 +990,9 @@ def test_substitute_search_ranks_exercises_for_the_same_muscle_first():
         names = {"Lat pull-down": "Latissimus dorsi", "Shrug pull": "Trapezius", "Face pull": "Shoulders",
                  "Rear fly": "Shoulders", "Cable chest fly": "Pectoralis major"}
         for name, muscle in names.items():
-            main_module.store_exercise(db, name, "Cable", muscle)
+            catalogue.store_exercise(db, name, "Cable", muscle)
         # Bench press (chest) and Seated row (lats) come from reset_db.
-        bench_id, row_id = (db.scalar(select(main_module.Exercise.id).where(main_module.Exercise.name == name)) for name in ("Bench press", "Seated row"))
+        bench_id, row_id = (db.scalar(select(models.Exercise.id).where(models.Exercise.name == name)) for name in ("Bench press", "Seated row"))
         db.commit()
 
     def search(query, related_to=None):
@@ -1002,9 +1014,9 @@ def test_substitute_search_ranks_exercises_for_the_same_muscle_first():
 def test_cable_pushdown_aliases_share_search_and_progress_without_breaking_old_ids():
     reset_db()
     with Session(engine) as db:
-        cable = main_module.store_exercise(db, "Tricep Pushdown on Cable", "Cable machine", "Triceps", wger_id="cable-pushdown")
-        short = main_module.store_exercise(db, "Triceps Pushdown", "Cable machine", "Triceps", wger_id="short-pushdown")
-        single_arm = main_module.store_exercise(db, "Single-arm cable pushdown", "Cable machine", "Triceps", wger_id="single-arm-pushdown")
+        cable = catalogue.store_exercise(db, "Tricep Pushdown on Cable", "Cable machine", "Triceps", wger_id="cable-pushdown")
+        short = catalogue.store_exercise(db, "Triceps Pushdown", "Cable machine", "Triceps", wger_id="short-pushdown")
+        single_arm = catalogue.store_exercise(db, "Single-arm cable pushdown", "Cable machine", "Triceps", wger_id="single-arm-pushdown")
         cable_id, short_id, single_arm_id = cable.id, short.id, single_arm.id
         db.commit()
 
@@ -1117,8 +1129,8 @@ def test_assign_calendar_workout_on_date_left_by_deleted_routine():
     reset_db()
     routine = client.post("/api/v1/routines", json={"name": "Upper"}).json()
     day = date(2026, 10, 1)
-    with main_module.SessionLocal() as db:
-        db.add(main_module.CalendarAssignment(day=day, routine_id=routine["id"] + 1))
+    with database.SessionLocal() as db:
+        db.add(models.CalendarAssignment(day=day, routine_id=routine["id"] + 1))
         db.commit()
     month = "/api/v1/calendar?year=2026&month=10"
     assert client.get(month).json()["days"][0]["status"] == "empty"
@@ -1130,15 +1142,15 @@ def test_calendar_move_completed_workout_preserves_log():
     reset_db()
     started_at = datetime(2026, 10, 1, 12)
     completed_at = started_at + timedelta(seconds=123)
-    with main_module.SessionLocal() as db:
-        workout = main_module.Workout(name="Logged upper", performed_on=date(2026, 10, 1), completed=True,
+    with database.SessionLocal() as db:
+        workout = models.Workout(name="Logged upper", performed_on=date(2026, 10, 1), completed=True,
                                       note="Keep this note", started_at=started_at, completed_at=completed_at)
         db.add(workout)
         db.commit()
         workout_id = workout.id
     assert client.post("/api/v1/calendar/move", json={"source": "2026-10-01", "target": "2026-10-02"}).status_code == 200
-    with main_module.SessionLocal() as db:
-        workout = db.get(main_module.Workout, workout_id)
+    with database.SessionLocal() as db:
+        workout = db.get(models.Workout, workout_id)
         assert str(workout.performed_on) == "2026-10-02"
         assert workout.revision == 2
         assert workout.note == "Keep this note"
@@ -1166,18 +1178,18 @@ def test_remove_completed_calendar_workout_suppresses_underlying_plan():
     reset_db()
     routine = client.post("/api/v1/routines", json={"name": "Upper", "exercises": []}).json()
     client.post("/api/v1/calendar/plan", json={"name": "Week", "starts_on": "2026-09-01", "days": [{"weekday": 2, "routine_id": routine["id"]}]})
-    with main_module.SessionLocal() as db:
-        workout = main_module.Workout(name="Done", performed_on=main_module.date(2026, 9, 30), completed=True)
-        active = main_module.Workout(name="Active", performed_on=main_module.date(2026, 9, 30), completed=False)
+    with database.SessionLocal() as db:
+        workout = models.Workout(name="Done", performed_on=date(2026, 9, 30), completed=True)
+        active = models.Workout(name="Active", performed_on=date(2026, 9, 30), completed=False)
         db.add_all([workout, active])
         db.commit()
         workout_id, active_id = workout.id, active.id
     assert client.delete(f"/api/v1/calendar/2026-09-29?workout_id={workout_id}").status_code == 409
     assert client.delete(f"/api/v1/calendar/2026-09-30?workout_id={workout_id}").status_code == 200
     assert client.get("/api/v1/calendar?year=2026&month=9").json()["days"][-1]["status"] == "empty"
-    with main_module.SessionLocal() as db:
-        assert db.get(main_module.Workout, workout_id) is None
-        assert db.get(main_module.Workout, active_id) is not None
+    with database.SessionLocal() as db:
+        assert db.get(models.Workout, workout_id) is None
+        assert db.get(models.Workout, active_id) is not None
 
 
 def test_set_types_flow_from_routine_to_workout_progress_and_coach_summary():

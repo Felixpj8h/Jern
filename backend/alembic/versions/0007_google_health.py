@@ -1,6 +1,6 @@
 """Private Google Health connection and expiring OAuth attempts."""
 from alembic import op
-from app.main import HealthConnection, HealthOAuthAttempt
+from app.models import HealthConnection, HealthOAuthAttempt
 
 revision = "0007_google_health"
 down_revision = "0006_security_boundaries"

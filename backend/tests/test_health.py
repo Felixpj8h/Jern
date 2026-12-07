@@ -11,17 +11,17 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from app import main as m, health as h
+from app import auth, config, database, health as h, main as m, models
 
 
 @pytest.fixture
 def health_client(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'health.db'}", connect_args={"check_same_thread": False})
-    m.Base.metadata.create_all(engine)
-    monkeypatch.setattr(m, "SessionLocal", sessionmaker(engine, autoflush=False))
-    monkeypatch.setattr(m, "APP_ENV", "production")
+    models.Base.metadata.create_all(engine)
+    monkeypatch.setattr(database, "SessionLocal", sessionmaker(engine, autoflush=False))
+    monkeypatch.setattr(config, "APP_ENV", "production")
     monkeypatch.setenv("PUBLIC_ORIGIN", "https://tracker.test")
-    monkeypatch.setattr(m, "configured_origins", ["https://tracker.test"])
+    monkeypatch.setattr(config, "configured_origins", ["https://tracker.test"])
     monkeypatch.setattr(m.app.state, "disable_auth", False, raising=False)
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "signin-client")
     monkeypatch.setenv("ALLOWED_EMAILS", "a@example.test,b@example.test")
@@ -29,8 +29,8 @@ def health_client(tmp_path, monkeypatch):
     monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("GOOGLE_HEALTH_REDIRECT_URI", "https://tracker.test/api/v1/health/google/callback")
     monkeypatch.setenv("GOOGLE_HEALTH_TOKEN_KEY", Fernet.generate_key().decode())
-    monkeypatch.setattr(m.id_token, "verify_oauth2_token", lambda token, *args: {"email": f"{token}@example.test", "email_verified": True})
-    m.RATE_LIMIT_BUCKETS.clear()
+    monkeypatch.setattr(auth.id_token, "verify_oauth2_token", lambda token, *args: {"email": f"{token}@example.test", "email_verified": True})
+    auth.RATE_LIMIT_BUCKETS.clear()
     client = TestClient(m.app, base_url="https://tracker.test", headers={"Origin": "https://tracker.test", "Authorization": "Bearer a"})
     yield client
     client.close()
@@ -38,8 +38,8 @@ def health_client(tmp_path, monkeypatch):
 
 
 def save_connection(owner="a@example.test", scopes=None, **kwargs):
-    with m.SessionLocal(info={"owner_email": owner}) as db:
-        item = m.HealthConnection(account_email=owner, tokens=h.pack({"refresh_token": "private-refresh", "access_token": "private-access", "expires_at": time.time() + 3600}), scopes=" ".join(scopes or h.SCOPES.values()), **kwargs)
+    with database.SessionLocal(info={"owner_email": owner}) as db:
+        item = models.HealthConnection(account_email=owner, tokens=h.pack({"refresh_token": "private-refresh", "access_token": "private-access", "expires_at": time.time() + 3600}), scopes=" ".join(scopes or h.SCOPES.values()), **kwargs)
         db.add(item)
         db.commit()
 
@@ -70,8 +70,8 @@ def test_account_isolation_and_no_token_leak(health_client):
     a = health_client.get('/api/v1/health/overview')
     assert a.json()['data']['days'][0]['steps'] == 4321
     assert 'private-' not in a.text
-    with m.SessionLocal() as db:
-        assert 'private-refresh' not in db.scalar(select(m.HealthConnection)).tokens
+    with database.SessionLocal() as db:
+        assert 'private-refresh' not in db.scalar(select(models.HealthConnection)).tokens
     health_client.headers['Authorization'] = 'Bearer b'
     assert health_client.get('/api/v1/health/overview').json()['connected'] is False
     assert health_client.patch('/api/v1/health/goal', json={"step_goal": 12000}).status_code == 409
@@ -105,8 +105,8 @@ def test_wrong_account_and_expired_state_rejected(health_client, monkeypatch):
     assert 'health=failed' in response.headers['location']
     assert health_client.get('/api/v1/health/overview').json()['connected'] is False
     state = start(health_client)
-    with m.SessionLocal() as db:
-        db.scalar(select(m.HealthOAuthAttempt)).expires = 0
+    with database.SessionLocal() as db:
+        db.scalar(select(models.HealthOAuthAttempt)).expires = 0
         db.commit()
     assert health_client.get(f'/api/v1/health/google/callback?state={state}&code=x').status_code == 400
 
@@ -224,8 +224,8 @@ def test_principal_sleep_not_nap_and_local_wake_day():
 
 def test_refresh_and_complete_failure_preserve_cache(health_client, monkeypatch):
     save_connection(snapshot=json.dumps({"days": []}), fetched_at=100)
-    with m.SessionLocal() as db:
-        db.scalar(select(m.HealthConnection)).tokens = h.pack({"access_token": "expired", "refresh_token": "refresh", "expires_at": 0})
+    with database.SessionLocal() as db:
+        db.scalar(select(models.HealthConnection)).tokens = h.pack({"access_token": "expired", "refresh_token": "refresh", "expires_at": 0})
         db.commit()
     calls = []
     def refresh(client, method, url, **kwargs):
@@ -237,8 +237,8 @@ def test_refresh_and_complete_failure_preserve_cache(health_client, monkeypatch)
     assert result.status_code == 502
     assert calls[0]['grant_type'] == 'refresh_token'
     assert health_client.get('/api/v1/health/overview').json()['fetched_at'] == 100
-    with m.SessionLocal() as db:
-        tokens = h.unpack(db.scalar(select(m.HealthConnection)))
+    with database.SessionLocal() as db:
+        tokens = h.unpack(db.scalar(select(models.HealthConnection)))
         assert tokens['access_token'] == 'renewed'
         assert tokens['refresh_token'] == 'refresh'
 
@@ -248,9 +248,9 @@ def test_disconnect_deletes_even_with_lost_key(health_client, monkeypatch):
     start(health_client)
     monkeypatch.setenv('GOOGLE_HEALTH_TOKEN_KEY', Fernet.generate_key().decode())
     assert health_client.delete('/api/v1/health/google').json()['saved'] is True
-    with m.SessionLocal() as db:
-        assert db.scalar(select(m.HealthConnection)) is None
-        assert db.scalar(select(m.HealthOAuthAttempt)) is None
+    with database.SessionLocal() as db:
+        assert db.scalar(select(models.HealthConnection)) is None
+        assert db.scalar(select(models.HealthOAuthAttempt)) is None
 
 
 def test_future_date_rejected(health_client):

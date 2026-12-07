@@ -5,7 +5,7 @@ Revises: None
 """
 from alembic import op
 
-from app.main import Base
+from app.models import Base
 
 
 revision = "0001_secure_multi_user"

@@ -4,7 +4,10 @@ import os
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from app.main import Base
+# Importing app.database loads .env, checks APP_ENV, and creates the SQLite
+# folder, as starting the app does, before DATABASE_URL is read below.
+import app.database  # noqa: F401
+from app.models import Base
 
 
 config = context.config

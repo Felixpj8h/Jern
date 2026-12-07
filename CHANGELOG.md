@@ -1,6 +1,13 @@
 # Changelog
 
+## 7 December 2026
+
+- Use the frozen date for dashboard heatmap test expectations so the test passes regardless of the current week.
+
 ## 4 December 2026
+
+- Split the 2,500-line `backend/app/main.py` into smaller modules so the backend is easier to navigate: routes in `app/api/`, shared rules in `app/domain/`, plus `models.py`, `schemas.py`, `serializers.py`, `auth.py`, `config.py`, `database.py` and `dev_schema.py`. The API, database schema and migrations are unchanged; the OpenAPI schema and route order are identical before and after. Repeated code for weekly plans, calendar dates, origin checks, muscle labels, Coach streaming and dashboard weeks now lives in one helper each. This change is local and has not been deployed.
+- Exercise search no longer holds up other requests while it reads the database. Startup uses FastAPI's lifespan handler instead of the deprecated startup event.
 
 - Fix workout exercise search results sometimes hiding under the iOS keyboard in Add exercise and Substitute. iOS can update the visible screen area after its keyboard event without firing another, so the search sheet kept the old size. The app now rechecks every frame while typing and for a second after, which also fixes other phone dialogs sized to the keyboard. A Playwright test covers it. This fix is local.
 - Fix adding exercises in History → Analysis on phones. The comparison chips wrap so the search field and results stay accessible. This fix is local.

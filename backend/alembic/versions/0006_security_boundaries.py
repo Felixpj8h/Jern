@@ -1,7 +1,7 @@
 """Revocable browser sessions, workout revisions and folder ownership guards."""
 from alembic import op
 import sqlalchemy as sa
-from app.main import BrowserSession
+from app.models import BrowserSession
 from app.database_security import install_folder_guards, TRIGGERS
 
 revision = "0006_security_boundaries"

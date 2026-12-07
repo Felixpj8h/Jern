@@ -1,6 +1,6 @@
 """Store AI Coach output length by account."""
 from alembic import op
-from app.main import AccountSettings
+from app.models import AccountSettings
 
 revision = "0008_account_settings"
 down_revision = "0007_google_health"

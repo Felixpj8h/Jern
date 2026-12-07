@@ -33,7 +33,14 @@ flowchart LR
 
 | Path | Responsibility |
 | --- | --- |
-| [`app/main.py`](app/main.py) | App entry point, authentication middleware, request schemas, SQLAlchemy models, and the core tracker and Coach API routes. Registers the Health and demo routers. |
+| [`app/main.py`](app/main.py) | App entry point. Builds the FastAPI app, runs startup, adds the middleware, and includes every router in a fixed order. |
+| [`app/api/`](app/api/) | HTTP routes, one module per area: account and settings, Coach, exercises, routines, workouts, calendar, progress, bodyweight, dashboard, and sample data. |
+| [`app/domain/`](app/domain/) | Rules the routes share with the Coach tools and the public demo: muscle names, the exercise catalogue, routines, workouts, the calendar, progress, dashboard numbers, and applying Coach proposals. |
+| [`app/models.py`](app/models.py) | SQLAlchemy tables, and the listeners that limit each signed-in session to its own account's rows. |
+| [`app/schemas.py`](app/schemas.py), [`app/serializers.py`](app/serializers.py) | Request bodies that Pydantic validates, and the JSON the routes return. |
+| [`app/auth.py`](app/auth.py) | Google sign-in, browser session cookies, origin checks, rate limits, and the request middleware. |
+| [`app/config.py`](app/config.py), [`app/database.py`](app/database.py) | Environment settings, and the database engine and per-request session. |
+| [`app/dev_schema.py`](app/dev_schema.py) | Brings an older local development SQLite database up to date at startup. Production uses the Alembic migrations. |
 | [`app/chatBot.py`](app/chatBot.py), [`app/prompt.py`](app/prompt.py), [`app/tools.py`](app/tools.py), [`app/topic_policy.py`](app/topic_policy.py) | Coach conversation context, Gemini requests, training tools, and independent output screening. |
 | [`app/health.py`](app/health.py) | Google Health OAuth, encrypted provider tokens, and syncing and normalizing health data. |
 | [`app/demo.py`](app/demo.py) | Optional read-only public views of a configured account's training data. |

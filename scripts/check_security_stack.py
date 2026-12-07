@@ -64,7 +64,7 @@ def main():
                "-e", "TRUSTED_EDGE_HEADER=X-Real-IP", args.web_image)
         wait_until_ready(web, ["wget", "-qO-", "http://127.0.0.1:8080/healthz"])
         token = docker("exec", backend, "python", "-c",
-            "from app.main import _session_value; print(_session_value({'email':'test@example.test','name':'Synthetic'}))")
+            "from app.auth import _session_value; print(_session_value({'email':'test@example.test','name':'Synthetic'}))")
 
         def run_client(ip, code):
             name = network + f"-client-{len(clients)}"

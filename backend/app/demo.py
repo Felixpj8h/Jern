@@ -13,7 +13,14 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, event, select, func, or_, and_
 from sqlalchemy.orm import Session, with_loader_criteria, selectinload
 
-from . import main as m
+from . import database, models
+from .api.dependencies import request_today
+from .api.progress import exercise_progress, workout_exercise_progress
+from .domain.analytics import training_body_map, training_dashboard
+from .domain.calendar import completed_calendar_workouts
+from .domain.muscles import canonical_muscle, exercise_display_name, stored_secondary_muscles
+from .domain.workouts import tracks_completion
+from .serializers import exercise_out
 
 router = APIRouter(prefix="/api/v1/demo")
 _pool_lock = Lock()
@@ -40,22 +47,22 @@ def restrict_demo_queries(state):
     owner = state.session.info["owner_email"]
     statement = state.statement
     # Independently enforce ownership even if a caller uses skip_tenant_scope.
-    for model in m.TENANT_MODELS:
+    for model in models.TENANT_MODELS:
         statement = statement.options(with_loader_criteria(model, lambda cls: cls.owner_email == owner, include_aliases=True))
-    statement = statement.options(with_loader_criteria(m.Workout, lambda cls: cls.completed == True, include_aliases=True))
+    statement = statement.options(with_loader_criteria(models.Workout, lambda cls: cls.completed == True, include_aliases=True))
     state.statement = statement
 
 
 def readonly_engine():
     global _engine, _database_url
     with _pool_lock:
-        url = str(m.engine.url)
-        if m.engine.dialect.name != "sqlite":
+        url = str(database.engine.url)
+        if database.engine.dialect.name != "sqlite":
             raise HTTPException(503, "Demo requires a read-only database configuration.")
         if _engine is None or _database_url != url:
             if _engine is not None:
                 _engine.dispose()
-            _engine = create_engine(m.engine.url, connect_args={"check_same_thread": False})
+            _engine = create_engine(database.engine.url, connect_args={"check_same_thread": False})
             _database_url = url
 
             @event.listens_for(_engine, "connect")
@@ -264,7 +271,7 @@ class Progress(PublicModel):
 
 
 def public_exercise(item):
-    return Exercise(**m.exercise_out(item))
+    return Exercise(**exercise_out(item))
 
 
 def public_routine(item):
@@ -276,10 +283,10 @@ def public_routine(item):
 
 
 def public_workout(item):
-    return Workout(id=item.id, name=item.name, performed_on=item.performed_on, tracks_set_completion=m.tracks_completion(item),
+    return Workout(id=item.id, name=item.name, performed_on=item.performed_on, tracks_set_completion=tracks_completion(item),
         duration_seconds=int((item.completed_at - item.started_at).total_seconds()) if item.completed_at and item.started_at else None,
-        exercises=[LoggedExercise(cached_exercise_id=e.cached_exercise_id, name=m.exercise_display_name(e.name),
-            primary_muscle=m.canonical_muscle(e.primary_muscle), secondary_muscles=m.stored_secondary_muscles(e.secondary_muscles),
+        exercises=[LoggedExercise(cached_exercise_id=e.cached_exercise_id, name=exercise_display_name(e.name),
+            primary_muscle=canonical_muscle(e.primary_muscle), secondary_muscles=stored_secondary_muscles(e.secondary_muscles),
             muscle_group=e.muscle_group, rest_seconds=e.rest_seconds,
             sets=[LoggedSet(weight=s.weight, reps=s.reps, exertion=s.exertion, completed=s.completed, is_warmup=s.is_warmup, set_type=s.set_type or "normal") for s in e.sets]) for e in item.exercises])
 
@@ -287,12 +294,12 @@ def public_workout(item):
 @router.get("/folders", response_model=list[Folder])
 def folders(db: Session = Depends(demo_db)):
     return [Folder(id=f.id, name=f.name, routines=[public_routine(r) for r in f.routines])
-            for f in db.scalars(select(m.RoutineFolder).order_by(m.RoutineFolder.id))]
+            for f in db.scalars(select(models.RoutineFolder).order_by(models.RoutineFolder.id))]
 
 
 @router.get("/routines/{routine_id:int}", response_model=Routine)
 def routine(routine_id: int, db: Session = Depends(demo_db)):
-    item = db.get(m.Routine, routine_id)
+    item = db.get(models.Routine, routine_id)
     if item is None:
         raise HTTPException(404, "Routine not found")
     return public_routine(item)
@@ -303,42 +310,42 @@ def workouts(limit: int = Query(25, ge=1, le=100), cursor: str | None = None,
              q: str = Query("", max_length=180), month: str | None = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
              week: date | None = None,
              db: Session = Depends(demo_db)):
-    query = select(m.Workout)
+    query = select(models.Workout)
     if week is not None:
         if not 2000 <= week.year <= 2100:
             raise HTTPException(422, "Choose a week between 2000 and 2100")
-        query = query.where(m.Workout.performed_on >= week, m.Workout.performed_on < week + timedelta(days=7))
+        query = query.where(models.Workout.performed_on >= week, models.Workout.performed_on < week + timedelta(days=7))
     if q.strip():
         term = "%" + q.strip().casefold().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        query = query.where(or_(func.casefold(m.Workout.name).like(term, escape="\\"),
-            m.Workout.exercises.any(func.casefold(m.WorkoutExercise.name).like(term, escape="\\"))))
+        query = query.where(or_(func.casefold(models.Workout.name).like(term, escape="\\"),
+            models.Workout.exercises.any(func.casefold(models.WorkoutExercise.name).like(term, escape="\\"))))
     if month:
-        query = query.where(func.strftime("%Y-%m", m.Workout.performed_on) == month)
-    filtered = query.with_only_columns(m.Workout.id).subquery()
+        query = query.where(func.strftime("%Y-%m", models.Workout.performed_on) == month)
+    filtered = query.with_only_columns(models.Workout.id).subquery()
     total = db.scalar(select(func.count()).select_from(filtered)) or 0
-    volume = db.scalar(select(func.sum(m.WorkoutSet.weight * m.WorkoutSet.reps))
-        .join(m.WorkoutExercise, m.WorkoutSet.workout_exercise_id == m.WorkoutExercise.id)
-        .where(m.WorkoutExercise.workout_id.in_(select(filtered.c.id)), m.WorkoutSet.is_warmup == False)) or 0
+    volume = db.scalar(select(func.sum(models.WorkoutSet.weight * models.WorkoutSet.reps))
+        .join(models.WorkoutExercise, models.WorkoutSet.workout_exercise_id == models.WorkoutExercise.id)
+        .where(models.WorkoutExercise.workout_id.in_(select(filtered.c.id)), models.WorkoutSet.is_warmup == False)) or 0
     if cursor:
         try:
             day, identity = cursor.split(":", 1)
             anchor, identity = date.fromisoformat(day), int(identity)
         except (ValueError, TypeError):
             raise HTTPException(422, "Invalid history cursor")
-        query = query.where(or_(m.Workout.performed_on < anchor,
-            and_(m.Workout.performed_on == anchor, m.Workout.id < identity)))
-    items = list(db.scalars(query.order_by(m.Workout.performed_on.desc(), m.Workout.id.desc()).limit(limit + 1)
-        .options(selectinload(m.Workout.exercises).selectinload(m.WorkoutExercise.sets))))
+        query = query.where(or_(models.Workout.performed_on < anchor,
+            and_(models.Workout.performed_on == anchor, models.Workout.id < identity)))
+    items = list(db.scalars(query.order_by(models.Workout.performed_on.desc(), models.Workout.id.desc()).limit(limit + 1)
+        .options(selectinload(models.Workout.exercises).selectinload(models.WorkoutExercise.sets))))
     more = len(items) > limit
     items = items[:limit]
-    months = list(db.scalars(select(func.strftime("%Y-%m", m.Workout.performed_on)).distinct().order_by(func.strftime("%Y-%m", m.Workout.performed_on).desc())))
+    months = list(db.scalars(select(func.strftime("%Y-%m", models.Workout.performed_on)).distinct().order_by(func.strftime("%Y-%m", models.Workout.performed_on).desc())))
     return {"items": [public_workout(w) for w in items],
         "next_cursor": f"{items[-1].performed_on}:{items[-1].id}" if more else None,
         "months": months, "total_sessions": total, "total_volume": volume}
 
 
 def completed_workout(db, workout_id):
-    item = db.scalar(select(m.Workout).where(m.Workout.id == workout_id).options(selectinload(m.Workout.exercises).selectinload(m.WorkoutExercise.sets)))
+    item = db.scalar(select(models.Workout).where(models.Workout.id == workout_id).options(selectinload(models.Workout.exercises).selectinload(models.WorkoutExercise.sets)))
     if item is None:
         raise HTTPException(404, "Workout not found")
     return item
@@ -350,8 +357,8 @@ def workout(workout_id: int, db: Session = Depends(demo_db)):
 
 
 @router.get("/dashboard", response_model=Dashboard)
-def dashboard(selected_week: date | None = None, comparison: Literal['previous', 'average', 'custom'] = 'previous', compare_week: date | None = None, through_today: bool = False, db: Session = Depends(demo_db), today: date = Depends(m.request_today)):
-    data = m.training_dashboard(db, include_bodyweight=True, selected_week=selected_week, comparison=comparison, compare_week=compare_week, through_today=through_today, local_today=today)
+def dashboard(selected_week: date | None = None, comparison: Literal['previous', 'average', 'custom'] = 'previous', compare_week: date | None = None, through_today: bool = False, db: Session = Depends(demo_db), today: date = Depends(request_today)):
+    data = training_dashboard(db, include_bodyweight=True, selected_week=selected_week, comparison=comparison, compare_week=compare_week, through_today=through_today, local_today=today)
     return Dashboard(current_sessions=data["current_sessions"], previous_sessions=data["previous_sessions"], latest_weight=Bodyweight(**data["latest_weight"]) if data["latest_weight"] else None,
         weight_series=[Bodyweight(**entry) for entry in data["weight_series"]],
         current_week_start=data["current_week_start"], previous_week_start=data["previous_week_start"],
@@ -362,8 +369,8 @@ def dashboard(selected_week: date | None = None, comparison: Literal['previous',
 
 
 @router.get("/dashboard/body-map", response_model=BodyMap)
-def body_map(selected_week: date | None = None, through_today: bool = False, period: Literal['auto', 'week', 'last_seven_days'] = 'auto', db: Session = Depends(demo_db), today: date = Depends(m.request_today)):
-    data = m.training_body_map(db, allow_remote=False, selected_week=selected_week, through_today=through_today, muscle_catalogue=BUNDLED_MUSCLES, period=period, local_today=today)
+def body_map(selected_week: date | None = None, through_today: bool = False, period: Literal['auto', 'week', 'last_seven_days'] = 'auto', db: Session = Depends(demo_db), today: date = Depends(request_today)):
+    data = training_body_map(db, allow_remote=False, selected_week=selected_week, through_today=through_today, muscle_catalogue=BUNDLED_MUSCLES, period=period, local_today=today)
     return BodyMap(
         muscles=[BodyMuscle(**v) for v in data["muscles"]
             if urlsplit(v["image_url"]).scheme == "https" and urlsplit(v["image_url"]).netloc == "wger.de"],
@@ -378,13 +385,13 @@ def public_plan(item):
 
 @router.get("/calendar/plan", response_model=Plan | None)
 def plan(db: Session = Depends(demo_db)):
-    return public_plan(db.scalar(select(m.WeeklyPlan).order_by(m.WeeklyPlan.id.desc())))
+    return public_plan(db.scalar(select(models.WeeklyPlan).order_by(models.WeeklyPlan.id.desc())))
 
 
 def public_override(assignment, data, db):
     exercises = []
     for e in data["exercises"]:
-        exercise = db.get(m.Exercise, e["exercise_id"])
+        exercise = db.get(models.Exercise, e["exercise_id"])
         if exercise is None:
             continue
         exercises.append(RoutineExercise(exercise=public_exercise(exercise), planned_sets=e["planned_sets"],
@@ -395,14 +402,14 @@ def public_override(assignment, data, db):
 
 
 @router.get("/calendar", response_model=CalendarMonth)
-def calendar(year: int = Query(ge=2000, le=2100), month: int = Query(ge=1, le=12), db: Session = Depends(demo_db), today: date = Depends(m.request_today)):
-    item = db.scalar(select(m.WeeklyPlan).order_by(m.WeeklyPlan.id.desc()))
+def calendar(year: int = Query(ge=2000, le=2100), month: int = Query(ge=1, le=12), db: Session = Depends(demo_db), today: date = Depends(request_today)):
+    item = db.scalar(select(models.WeeklyPlan).order_by(models.WeeklyPlan.id.desc()))
     first = date(year, month, 1)
     last = date(year, month, monthrange(year, month)[1])
-    completed = m.completed_calendar_workouts(db, first, last)
+    completed = completed_calendar_workouts(db, first, last)
     weekly = {d.weekday: d for d in item.days if d.routine is not None} if item else {}
-    assignments = {a.day: a for a in db.scalars(select(m.CalendarAssignment).where(m.CalendarAssignment.day >= first, m.CalendarAssignment.day <= last)) if a.routine is not None}
-    labels = {entry.day: entry.label for entry in db.scalars(select(m.CalendarDayLabel).where(m.CalendarDayLabel.day >= first, m.CalendarDayLabel.day <= last)) if entry.label is not None}
+    assignments = {a.day: a for a in db.scalars(select(models.CalendarAssignment).where(models.CalendarAssignment.day >= first, models.CalendarAssignment.day <= last)) if a.routine is not None}
+    labels = {entry.day: entry.label for entry in db.scalars(select(models.CalendarDayLabel).where(models.CalendarDayLabel.day >= first, models.CalendarDayLabel.day <= last)) if entry.label is not None}
     days = []
     for offset in range(last.day):
         day = first + timedelta(days=offset)
@@ -410,7 +417,7 @@ def calendar(year: int = Query(ge=2000, le=2100), month: int = Query(ge=1, le=12
         workouts = completed.get(day, [])
         done = workouts[0] if workouts else None
         override = None
-        if isinstance(scheduled, m.CalendarAssignment) and scheduled.workout_override:
+        if isinstance(scheduled, models.CalendarAssignment) and scheduled.workout_override:
             data = json.loads(scheduled.workout_override)
             if not isinstance(data, dict):
                 raise ValueError("Invalid planned workout override")
@@ -429,10 +436,10 @@ def calendar(year: int = Query(ge=2000, le=2100), month: int = Query(ge=1, le=12
 
 def public_progress(exercise_id, db, exclude_workout_id=None):
     # Do not expose arbitrary entries from the shared custom exercise catalogue.
-    referenced = db.scalar(select(m.Workout.id).join(m.WorkoutExercise).where(m.WorkoutExercise.cached_exercise_id == exercise_id).limit(1))
+    referenced = db.scalar(select(models.Workout.id).join(models.WorkoutExercise).where(models.WorkoutExercise.cached_exercise_id == exercise_id).limit(1))
     if referenced is None:
         raise HTTPException(404, "Exercise not found")
-    return Progress(**m.exercise_progress(exercise_id, exclude_workout_id, db))
+    return Progress(**exercise_progress(exercise_id, exclude_workout_id, db))
 
 
 @router.get("/exercises/{exercise_id:int}/progress", response_model=Progress)
@@ -447,5 +454,5 @@ def workout_progress(workout_id: int, db: Session = Depends(demo_db)):
     item = completed_workout(db, workout_id)
     published_ids = {str(exercise.cached_exercise_id) for exercise in item.exercises
                      if exercise.cached_exercise_id is not None}
-    return {key: Progress(**value) for key, value in m.workout_exercise_progress(workout_id, db).items()
+    return {key: Progress(**value) for key, value in workout_exercise_progress(workout_id, db).items()
             if key in published_ids}

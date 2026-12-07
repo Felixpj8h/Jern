@@ -20,7 +20,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from . import main as m
+from google.auth.exceptions import GoogleAuthError
+from google.oauth2 import id_token
+
+from . import auth, database
+from . import config as app_config  # This module has its own config() function.
+from .database import get_db
+from .models import HealthConnection, HealthOAuthAttempt
 
 router = APIRouter(prefix="/api/v1/health", tags=["health"])
 BASE = "https://health.googleapis.com/v4/users/me"
@@ -44,7 +50,7 @@ def config():
     values = tuple(os.getenv(key, "").strip() for key in
                    ("GOOGLE_HEALTH_CLIENT_ID", "GOOGLE_HEALTH_CLIENT_SECRET", "GOOGLE_HEALTH_REDIRECT_URI"))
     parsed = urlsplit(values[2])
-    local = m.APP_ENV == "development" and parsed.hostname in {"localhost", "127.0.0.1"}
+    local = app_config.APP_ENV == "development" and parsed.hostname in {"localhost", "127.0.0.1"}
     if not all(values) or parsed.path != CALLBACK_PATH or parsed.query or parsed.fragment or parsed.username or parsed.password or not parsed.hostname or (parsed.scheme != "https" and not (local and parsed.scheme == "http")):
         raise HTTPException(503, "Google Health is not configured on the server.")
     cipher()
@@ -65,7 +71,7 @@ def digest(value):
 
 def connection(db):
     # Explicit predicate also protects callers outside request-scoped sessions.
-    return db.scalar(select(m.HealthConnection).where(m.HealthConnection.owner_email == db.info["owner_email"]))
+    return db.scalar(select(HealthConnection).where(HealthConnection.owner_email == db.info["owner_email"]))
 
 
 def unpack(item):
@@ -118,7 +124,7 @@ def access_token(db, item, client):
 
 
 @router.get("/overview")
-def overview(db: Session = Depends(m.get_db)):
+def overview(db: Session = Depends(get_db)):
     item = connection(db)
     return output(item)
 
@@ -139,12 +145,12 @@ def output(item):
 
 
 @router.post("/google/connect")
-def connect(db: Session = Depends(m.get_db)):
+def connect(db: Session = Depends(get_db)):
     client_id, _, redirect = config()
     state, browser, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    db.execute(delete(m.HealthOAuthAttempt).where(m.HealthOAuthAttempt.owner_email == db.info["owner_email"]))
-    db.add(m.HealthOAuthAttempt(state_hash=digest(state), browser_hash=digest(browser), verifier=verifier,
+    db.execute(delete(HealthOAuthAttempt).where(HealthOAuthAttempt.owner_email == db.info["owner_email"]))
+    db.add(HealthOAuthAttempt(state_hash=digest(state), browser_hash=digest(browser), verifier=verifier,
                                expires=int(time.time()) + 600))
     db.commit()
     params = {"client_id": client_id, "redirect_uri": redirect, "response_type": "code",
@@ -152,7 +158,7 @@ def connect(db: Session = Depends(m.get_db)):
               "scope": "openid email " + " ".join(SCOPES.values()),
               "code_challenge": challenge, "code_challenge_method": "S256"}
     result = JSONResponse({"url": "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params), "saved": True})
-    result.set_cookie(COOKIE, browser, max_age=600, httponly=True, secure=m.APP_ENV == "production", samesite="lax", path=CALLBACK_PATH)
+    result.set_cookie(COOKIE, browser, max_age=600, httponly=True, secure=app_config.APP_ENV == "production", samesite="lax", path=CALLBACK_PATH)
     result.headers["Cache-Control"] = "no-store"
     return result
 
@@ -160,13 +166,13 @@ def connect(db: Session = Depends(m.get_db)):
 @router.get("/google/callback")
 def callback(request: Request, state: str = "", code: str = "", error: str = ""):
     # The browser nonce and single-use state bind the callback to the initiating account.
-    with m.SessionLocal() as db:
-        attempt = db.scalar(select(m.HealthOAuthAttempt).where(m.HealthOAuthAttempt.state_hash == digest(state)).execution_options(skip_tenant_scope=True))
+    with database.SessionLocal() as db:
+        attempt = db.scalar(select(HealthOAuthAttempt).where(HealthOAuthAttempt.state_hash == digest(state)).execution_options(skip_tenant_scope=True))
         browser = request.cookies.get(COOKIE, "")
         if not attempt or attempt.expires < time.time() or not browser or not secrets.compare_digest(attempt.browser_hash, digest(browser)):
             raise HTTPException(400, "Google Health connection expired or invalid. Start again from Health.")
         owner, verifier = attempt.owner_email, attempt.verifier
-        consumed = db.execute(delete(m.HealthOAuthAttempt).where(m.HealthOAuthAttempt.state_hash == digest(state)))
+        consumed = db.execute(delete(HealthOAuthAttempt).where(HealthOAuthAttempt.state_hash == digest(state)))
         db.commit()
         if consumed.rowcount != 1:
             raise HTTPException(400, "Google Health connection already used.")
@@ -181,9 +187,9 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "")
                     tokens = provider_request(client, "POST", "https://oauth2.googleapis.com/token", data={
                         "grant_type": "authorization_code", "code": code, "client_id": client_id,
                         "client_secret": secret, "redirect_uri": redirect, "code_verifier": verifier})
-                    identity = m.id_token.verify_oauth2_token(tokens.get("id_token", ""), m.GOOGLE_REQUEST, client_id)
+                    identity = id_token.verify_oauth2_token(tokens.get("id_token", ""), auth.GOOGLE_REQUEST, client_id)
                     email = str(identity.get("email", "")).lower()
-                    local = m.APP_ENV == "development" and owner == "local@workout.local"
+                    local = app_config.APP_ENV == "development" and owner == "local@workout.local"
                     if not identity.get("email_verified") or (email != owner and not local):
                         raise HTTPException(400, "Use the same Google account as your Jern sign-in.")
                     provider_request(client, "GET", BASE + "/identity", headers={"Authorization": "Bearer " + tokens["access_token"]})
@@ -192,14 +198,14 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "")
                         raise HTTPException(400, "Grant Health access and allow offline access, then reconnect.")
                     item = connection(db)
                     if item is None:
-                        item = m.HealthConnection(account_email=email, tokens="", scopes="")
+                        item = HealthConnection(account_email=email, tokens="", scopes="")
                         db.add(item)
                     item.account_email, item.scopes = email, " ".join(sorted(scopes))
                     item.tokens = pack({"access_token": tokens["access_token"], "refresh_token": tokens["refresh_token"],
                                         "expires_at": int(time.time()) + int(tokens.get("expires_in", 3600))})
                     item.snapshot, item.fetched_at = "{}", 0
                     db.commit()
-        except (HTTPException, ValueError, m.GoogleAuthError, KeyError):
+        except (HTTPException, ValueError, GoogleAuthError, KeyError):
             db.rollback()
             outcome = "failed"
     # Fixed frontend destination; never redirect to a user-controlled URL.
@@ -213,7 +219,7 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "")
 
 
 @router.delete("/google")
-def disconnect(db: Session = Depends(m.get_db)):
+def disconnect(db: Session = Depends(get_db)):
     item = connection(db)
     if item:
         try:
@@ -223,7 +229,7 @@ def disconnect(db: Session = Depends(m.get_db)):
         except (httpx.HTTPError, HTTPException):
             pass  # Local deletion always succeeds; Google access can also be revoked in account settings.
         db.delete(item)
-    db.execute(delete(m.HealthOAuthAttempt).where(m.HealthOAuthAttempt.owner_email == db.info["owner_email"]))
+    db.execute(delete(HealthOAuthAttempt).where(HealthOAuthAttempt.owner_email == db.info["owner_email"]))
     db.commit()
     return {"saved": True}
 
@@ -233,7 +239,7 @@ class GoalIn(BaseModel):
 
 
 @router.patch("/goal")
-def goal(payload: GoalIn, db: Session = Depends(m.get_db)):
+def goal(payload: GoalIn, db: Session = Depends(get_db)):
     item = connection(db)
     if not item:
         raise HTTPException(409, "Connect Google Health first.")
@@ -431,13 +437,13 @@ class SyncIn(BaseModel):
 
 
 @router.post("/sync")
-def sync(payload: SyncIn, request: Request, db: Session = Depends(m.get_db)):
+def sync(payload: SyncIn, request: Request, db: Session = Depends(get_db)):
     if abs((payload.today - datetime.now(timezone.utc).date()).days) > 1:
         raise HTTPException(400, "Sync date must be today in your timezone.")
     item = connection(db)
     if not item:
         raise HTTPException(409, "Connect Google Health first.")
-    retry = m._rate_limit(request.state.user_email, "health-sync", 6)
+    retry = auth._rate_limit(request.state.user_email, "health-sync", 6)
     if retry:
         raise HTTPException(429, "Wait a moment before syncing again.")
     with httpx.Client(timeout=20) as client:
@@ -459,9 +465,9 @@ def sync(payload: SyncIn, request: Request, db: Session = Depends(m.get_db)):
         if history is not None:
             data["step_history"] = history
     # Preserve a newer sync or reconnect if another request replaced this snapshot.
-    db.execute(update(m.HealthConnection).where(
-        m.HealthConnection.id == item_id, m.HealthConnection.owner_email == db.info["owner_email"],
-        m.HealthConnection.snapshot == previous_snapshot, m.HealthConnection.tokens == tokens,
+    db.execute(update(HealthConnection).where(
+        HealthConnection.id == item_id, HealthConnection.owner_email == db.info["owner_email"],
+        HealthConnection.snapshot == previous_snapshot, HealthConnection.tokens == tokens,
     ).values(snapshot=json.dumps(data), fetched_at=int(time.time())))
     db.commit()
     return {**output(connection(db)), "saved": True}

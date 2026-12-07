@@ -1,7 +1,12 @@
 from datetime import date, timedelta
 
 import pytest
-from test_api import client, reset_db, main_module, engine
+from sqlalchemy import select
+
+from app import database, models
+from app.api import dependencies
+from app.domain import analytics
+from test_api import client, reset_db, engine
 
 
 @pytest.fixture(scope='module', autouse=True)
@@ -52,7 +57,7 @@ def test_last_seven_days_crosses_week_boundary_and_counts_zero_volume_sessions(m
         @classmethod
         def today(cls):
             return cls(2026, 11, 24)
-    monkeypatch.setattr(main_module, 'date', Tuesday)
+    monkeypatch.setattr(dependencies, 'date', Tuesday)
     reset_db()
     log(date(2026, 11, 17), 90)  # Eight calendar dates including today.
     log(date(2026, 11, 18), 20)
@@ -85,8 +90,8 @@ def test_heatmap_uses_the_last_seven_days_only_when_the_current_week_is_empty(mo
         def today(cls):
             return cls(2026, 11, 24)
 
-    monkeypatch.setattr(main_module, 'date', Tuesday)
-    monkeypatch.setattr(main_module, 'WGER_MUSCLES', [
+    monkeypatch.setattr(dependencies, 'date', Tuesday)
+    monkeypatch.setattr(analytics, 'WGER_MUSCLES', [
         {'id': 1, 'name_en': 'Chest', 'is_front': True, 'image_url_main': 'https://wger.de/chest.svg'},
     ])
     reset_db()
@@ -130,8 +135,8 @@ def test_heatmap_period_week_keeps_an_empty_current_week(monkeypatch):
         def today(cls):
             return cls(2026, 11, 24)
 
-    monkeypatch.setattr(main_module, 'date', Tuesday)
-    monkeypatch.setattr(main_module, 'WGER_MUSCLES', [
+    monkeypatch.setattr(dependencies, 'date', Tuesday)
+    monkeypatch.setattr(analytics, 'WGER_MUSCLES', [
         {'id': 1, 'name_en': 'Chest', 'is_front': True, 'image_url_main': 'https://wger.de/chest.svg'},
     ])
     reset_db()
@@ -146,9 +151,9 @@ def test_through_today_matches_weekdays_and_body_map_bounds(monkeypatch):
         @classmethod
         def today(cls):
             return cls(2026, 10, 14)
-    monkeypatch.setattr(main_module, 'date', Wednesday)
+    monkeypatch.setattr(dependencies, 'date', Wednesday)
     reset_db()
-    today = main_module.date.today()
+    today = dependencies.date.today()
     monday = today - timedelta(days=today.weekday())
     log(monday - timedelta(days=7), 40)
     log(monday, 60)
@@ -159,8 +164,8 @@ def test_through_today_matches_weekdays_and_body_map_bounds(monkeypatch):
     result = client.get('/api/v1/dashboard?through_today=true').json()
     assert result['total_current_volume'] == 600
     assert result['total_previous_volume'] == 400
-    previous_catalogue = main_module.WGER_MUSCLES
-    main_module.WGER_MUSCLES = [{'id': 1, 'name_en': 'Pectoralis major', 'is_front': True, 'image_url_main': 'https://wger.de/chest.svg'}]
+    previous_catalogue = analytics.WGER_MUSCLES
+    analytics.WGER_MUSCLES = [{'id': 1, 'name_en': 'Pectoralis major', 'is_front': True, 'image_url_main': 'https://wger.de/chest.svg'}]
     try:
         historical = client.get(f'/api/v1/dashboard/body-map?selected_week={monday - timedelta(days=7)}').json()
         current = client.get(f'/api/v1/dashboard/body-map?selected_week={monday}&through_today=true').json()
@@ -168,7 +173,7 @@ def test_through_today_matches_weekdays_and_body_map_bounds(monkeypatch):
         assert current['muscles'][0]['volume'] == 600
         assert historical['muscles'][0]['volume'] == (600 if today.weekday() < 6 else 400)
     finally:
-        main_module.WGER_MUSCLES = previous_catalogue
+        analytics.WGER_MUSCLES = previous_catalogue
 
 
 def test_historical_heatmap_uses_saved_muscles_when_catalogue_changes(monkeypatch):
@@ -176,12 +181,12 @@ def test_historical_heatmap_uses_saved_muscles_when_catalogue_changes(monkeypatc
     log(date(2026, 10, 12), 40)
     log(date(2026, 10, 18), 20)
     log(date(2026, 10, 19), 90)
-    with main_module.SessionLocal() as db:
-        exercise = db.scalar(main_module.select(main_module.Exercise).where(main_module.Exercise.muscle_group == 'Chest'))
+    with database.SessionLocal() as db:
+        exercise = db.scalar(select(models.Exercise).where(models.Exercise.muscle_group == 'Chest'))
         exercise.primary_muscle = 'Unmapped'
         exercise.muscle_group = None
         db.commit()
-    monkeypatch.setattr(main_module, 'WGER_MUSCLES', [{'id':1,'name_en':'Chest','is_front':True,'image_url_main':'https://wger.de/chest.svg'}])
+    monkeypatch.setattr(analytics, 'WGER_MUSCLES', [{'id':1,'name_en':'Chest','is_front':True,'image_url_main':'https://wger.de/chest.svg'}])
     previous = client.get('/api/v1/dashboard/body-map?selected_week=2026-10-12&through_today=true').json()
     current = client.get('/api/v1/dashboard/body-map?selected_week=2026-10-19').json()
     assert previous['muscles'][0]['volume'] == 600
@@ -195,7 +200,7 @@ def test_heatmap_artwork_fetch_can_recover_without_restarting_backend(monkeypatc
     import httpx
     reset_db()
     log(date(2026, 10, 12), 40)
-    monkeypatch.setattr(main_module, 'WGER_MUSCLES', None)
+    monkeypatch.setattr(analytics, 'WGER_MUSCLES', None)
     attempts = []
     class CatalogueClient:
         def __init__(self, **kwargs): pass
@@ -206,10 +211,10 @@ def test_heatmap_artwork_fetch_can_recover_without_restarting_backend(monkeypatc
             if len(attempts) == 1:
                 raise httpx.ConnectError('Temporary artwork outage')
             return httpx.Response(200, request=httpx.Request('GET',url), json={'results':[{'id':1,'name_en':'Chest','is_front':True,'image_url_main':'https://wger.de/chest.svg'}]})
-    monkeypatch.setattr(main_module.httpx, 'Client', CatalogueClient)
+    monkeypatch.setattr(httpx, 'Client', CatalogueClient)
     first = client.get('/api/v1/dashboard/body-map?selected_week=2026-10-12')
     assert first.status_code == 503
-    assert main_module.WGER_MUSCLES is None
+    assert analytics.WGER_MUSCLES is None
     second = client.get('/api/v1/dashboard/body-map?selected_week=2026-10-12')
     assert second.status_code == 200
     assert second.json()['muscles'][0]['volume'] == 400

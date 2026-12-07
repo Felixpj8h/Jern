@@ -154,6 +154,7 @@ it('sends fair-comparison, average and custom-week choices to the dashboard', as
 it('switches between the week and the last seven days, and the heatmap follows', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 10, 24, 12));
+    const expectedWeek = startOfWeek(today());
     // Earlier tests leave heatmaps in the shared 30-second cache; start empty so each period is requested.
     clearBodyMapCache();
     const { fetchMock } = setup({ summary: { ...dash, last_seven_days: rollingStats } });
@@ -172,10 +173,10 @@ it('switches between the week and the last seven days, and the heatmap follows',
     const musclePanel = within(screen.getByRole('heading', { name: 'Volume by muscle group' }).closest('article')!);
     expect(musclePanel.getByText('Last 7 days')).toBeTruthy();
     fireEvent.click(musclePanel.getByRole('button', { name: 'Heatmap' }));
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes(`/body-map?selected_week=${current}&through_today=false&period=last_seven_days`))).toBe(true));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes(`/body-map?selected_week=${expectedWeek}&through_today=false&period=last_seven_days`))).toBe(true));
 
     fireEvent.click(screen.getByRole('button', { name: 'Week' }));
     expect(metrics.getByText('Weekly volume')).toBeTruthy();
     expect(screen.getByLabelText('Compare with')).toBeTruthy();
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes(`/body-map?selected_week=${current}&through_today=false&period=week`))).toBe(true));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes(`/body-map?selected_week=${expectedWeek}&through_today=false&period=week`))).toBe(true));
 });

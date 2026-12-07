@@ -10,6 +10,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app import database, models, serializers
+from app.api import calendar as calendar_api, coach, dependencies
 from app import chatBot, topic_policy
 
 
@@ -167,19 +169,18 @@ def test_malformed_tool_call_is_reprompted_with_bounded_retries(monkeypatch):
 
 
 def test_conversation_input_includes_latest_pending_proposal_and_exercise_names(monkeypatch):
-    from app import main
 
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    main.Base.metadata.create_all(engine)
+    models.Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False, info={"owner_email": "test@example.com"})
-    monkeypatch.setattr(main, "SessionLocal", session_factory)
+    monkeypatch.setattr(database, "SessionLocal", session_factory)
     monkeypatch.setattr(chatBot, "execute_tool", lambda name, *_args: {name: []})
 
     with session_factory() as db:
-        exercise = main.Exercise(name="Barbell bench press", equipment="Barbell")
-        conversation = main.AIConversation(owner_email="test@example.com", title="Coach")
+        exercise = models.Exercise(name="Barbell bench press", equipment="Barbell")
+        conversation = models.AIConversation(owner_email="test@example.com", title="Coach")
         db.add_all([exercise, conversation]); db.flush()
-        db.add(main.AIChangeProposal(
+        db.add(models.AIChangeProposal(
             conversation_id=conversation.id,
             operation="create_routine",
             payload=json.dumps({"name": "Upper A", "exercises": [{"exercise_id": exercise.id, "planned_sets": 3}]}),
@@ -205,33 +206,32 @@ def test_conversation_input_includes_latest_pending_proposal_and_exercise_names(
     (None, None),
 ], ids=["blank-target-with-history", "legacy-history-with-target", "saved-target-only", "no-weight-data"])
 def test_weight_advice_receives_working_sets_and_optional_routine_target(monkeypatch, history, planned_weight):
-    from app import main
 
     owner = "test@example.com"
     engine = create_engine("sqlite://", poolclass=StaticPool)
-    main.Base.metadata.create_all(engine)
+    models.Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False, info={"owner_email": owner})
-    monkeypatch.setattr(main, "SessionLocal", session_factory)
+    monkeypatch.setattr(database, "SessionLocal", session_factory)
     with session_factory() as db:
-        bench = main.Exercise(name="Barbell bench press", equipment="Barbell")
-        dumbbell_bench = main.Exercise(name="Dumbbell bench press", equipment="Dumbbell")
-        conversation = main.AIConversation(owner_email=owner, title="Coach")
+        bench = models.Exercise(name="Barbell bench press", equipment="Barbell")
+        dumbbell_bench = models.Exercise(name="Dumbbell bench press", equipment="Dumbbell")
+        conversation = models.AIConversation(owner_email=owner, title="Coach")
         db.add_all([bench, dumbbell_bench, conversation])
         db.flush()
-        routine = main.Routine(name="Push day", exercises=[main.RoutineExercise(
+        routine = models.Routine(name="Push day", exercises=[models.RoutineExercise(
             exercise_id=bench.id, position=0, planned_sets=3, target_weight=planned_weight,
         )])
-        workout = main.Workout(name="Push day", performed_on=date.today(), completed=True, exercises=[main.WorkoutExercise(
+        workout = models.Workout(name="Push day", performed_on=date.today(), completed=True, exercises=[models.WorkoutExercise(
             cached_exercise_id=dumbbell_bench.id, name=dumbbell_bench.name, position=0,
-            sets=[main.WorkoutSet(position=0, weight=25, reps=8)],
+            sets=[models.WorkoutSet(position=0, weight=25, reps=8)],
         )])
         if history:
-            workout.exercises.append(main.WorkoutExercise(
+            workout.exercises.append(models.WorkoutExercise(
                 cached_exercise_id=bench.id if history == "linked" else None, name=bench.name, position=1,
-                sets=[main.WorkoutSet(position=0, weight=20, reps=10, is_warmup=True),
-                      main.WorkoutSet(position=1, weight=60, reps=8, exertion=8)],
+                sets=[models.WorkoutSet(position=0, weight=20, reps=10, is_warmup=True),
+                      models.WorkoutSet(position=1, weight=60, reps=8, exertion=8)],
             ))
-        message = main.AIMessage(conversation_id=conversation.id, role="user", status="completed",
+        message = models.AIMessage(conversation_id=conversation.id, role="user", status="completed",
                                  content="What weight should I use for barbell bench press on Push day?")
         db.add_all([routine, workout, message])
         db.commit()
@@ -312,20 +312,19 @@ def test_cancel_after_provider_response_prevents_tool_execution(monkeypatch):
 
 
 def test_routine_update_keeps_folder_unless_explicitly_removed(monkeypatch):
-    from app import main
     from app.tools import execute_tool
 
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    main.Base.metadata.create_all(engine)
+    models.Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False, info={"owner_email": "test@example.com"})
-    monkeypatch.setattr(main, "SessionLocal", session_factory)
+    monkeypatch.setattr(database, "SessionLocal", session_factory)
     with session_factory() as db:
-        folder = main.RoutineFolder(name="Training")
-        exercise = main.Exercise(name="Lateral raise", equipment="Dumbbell")
+        folder = models.RoutineFolder(name="Training")
+        exercise = models.Exercise(name="Lateral raise", equipment="Dumbbell")
         db.add_all([folder, exercise]); db.flush()
-        routine = main.Routine(name="Upper", folder_id=folder.id)
-        routine.exercises.append(main.RoutineExercise(exercise_id=exercise.id, position=0, planned_sets=3))
-        conversation = main.AIConversation(owner_email="test@example.com", title="Coach")
+        routine = models.Routine(name="Upper", folder_id=folder.id)
+        routine.exercises.append(models.RoutineExercise(exercise_id=exercise.id, position=0, planned_sets=3))
+        conversation = models.AIConversation(owner_email="test@example.com", title="Coach")
         db.add_all([routine, conversation]); db.commit()
         folder_id, exercise_id, routine_id, conversation_id = folder.id, exercise.id, routine.id, conversation.id
 
@@ -336,16 +335,16 @@ def test_routine_update_keeps_folder_unless_explicitly_removed(monkeypatch):
         "reasoning": "The current three sets leave room for a gradual increase based on recent training.",
     }, conversation_id, None, "test@example.com")
     with session_factory() as db:
-        proposal = db.get(main.AIChangeProposal, proposed["proposal_id"])
-        message = main.AIMessage(conversation_id=conversation_id, role="assistant", content="Proposal ready", status="completed")
+        proposal = db.get(models.AIChangeProposal, proposed["proposal_id"])
+        message = models.AIMessage(conversation_id=conversation_id, role="assistant", content="Proposal ready", status="completed")
         db.add(message); db.flush(); proposal.message_id = message.id; db.commit()
         assert json.loads(proposal.payload)["folder_id"] == folder_id
         assert json.loads(proposal.payload)["_folder_id_explicit"] is False
-        assert main.ai_proposal_out(proposal)["reasoning"] == "The current three sets leave room for a gradual increase based on recent training."
-        assert main.ai_proposal_out(proposal)["message_id"] == message.id
-        main.confirm_ai_proposal(proposal.id, main.ActorContext(owner_email="test@example.com"), db)
-        db.refresh(db.get(main.Routine, routine_id))
-        assert db.get(main.Routine, routine_id).folder_id == folder_id
+        assert serializers.ai_proposal_out(proposal)["reasoning"] == "The current three sets leave room for a gradual increase based on recent training."
+        assert serializers.ai_proposal_out(proposal)["message_id"] == message.id
+        coach.confirm_ai_proposal(proposal.id, dependencies.ActorContext(owner_email="test@example.com"), db)
+        db.refresh(db.get(models.Routine, routine_id))
+        assert db.get(models.Routine, routine_id).folder_id == folder_id
 
     removal = execute_tool("propose_update_routine", {
         "routine_id": routine_id,
@@ -353,25 +352,24 @@ def test_routine_update_keeps_folder_unless_explicitly_removed(monkeypatch):
         "summary": "Move routine out of its folder",
     }, conversation_id, None, "test@example.com")
     with session_factory() as db:
-        proposal = db.get(main.AIChangeProposal, removal["proposal_id"])
+        proposal = db.get(models.AIChangeProposal, removal["proposal_id"])
         assert json.loads(proposal.payload)["_folder_id_explicit"] is True
-        main.confirm_ai_proposal(proposal.id, main.ActorContext(owner_email="test@example.com"), db)
-        assert db.get(main.Routine, routine_id).folder_id is None
+        coach.confirm_ai_proposal(proposal.id, dependencies.ActorContext(owner_email="test@example.com"), db)
+        assert db.get(models.Routine, routine_id).folder_id is None
 
     engine.dispose()
 
 
 def test_program_proposal_creates_folder_routines_and_calendar_together(monkeypatch):
-    from app import main
     from app.tools import execute_tool
 
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    main.Base.metadata.create_all(engine)
+    models.Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False, info={"owner_email": "test@example.com"})
-    monkeypatch.setattr(main, "SessionLocal", session_factory)
+    monkeypatch.setattr(database, "SessionLocal", session_factory)
     with session_factory() as db:
-        exercise = main.Exercise(name="Squat", equipment="Barbell")
-        conversation = main.AIConversation(owner_email="test@example.com", title="Coach")
+        exercise = models.Exercise(name="Squat", equipment="Barbell")
+        conversation = models.AIConversation(owner_email="test@example.com", title="Coach")
         db.add_all([exercise, conversation]); db.commit()
         exercise_id, conversation_id = exercise.id, conversation.id
 
@@ -389,14 +387,14 @@ def test_program_proposal_creates_folder_routines_and_calendar_together(monkeypa
     assert "error" in bad
     result = execute_tool("propose_create_training_program", {"program": program, "summary": "Build PPL", "reasoning": "Three days fit the requested split."}, conversation_id, None, "test@example.com")
     with session_factory() as db:
-        assert db.query(main.RoutineFolder).count() == 0
-        assert db.query(main.Routine).count() == 0
-        proposal = db.get(main.AIChangeProposal, result["proposal_id"])
-        main.confirm_ai_proposal(proposal.id, main.ActorContext(owner_email="test@example.com"), db)
-        folder = db.query(main.RoutineFolder).one()
+        assert db.query(models.RoutineFolder).count() == 0
+        assert db.query(models.Routine).count() == 0
+        proposal = db.get(models.AIChangeProposal, result["proposal_id"])
+        coach.confirm_ai_proposal(proposal.id, dependencies.ActorContext(owner_email="test@example.com"), db)
+        folder = db.query(models.RoutineFolder).one()
         assert folder.name == "PPL"
         assert {routine.name for routine in folder.routines} == {"Push", "Pull", "Legs"}
-        days = main.calendar_month(2026, 9, db)["days"]
+        days = calendar_api.calendar_month(2026, 9, db)["days"]
         by_date = {item["date"].isoformat(): item for item in days}
         assert by_date["2026-09-28"]["routine_name"] == "Push"
         assert by_date["2026-09-29"]["routine_name"] == "Legs"

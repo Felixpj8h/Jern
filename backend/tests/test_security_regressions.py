@@ -15,28 +15,28 @@ from sqlalchemy import create_engine, event, select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import main as m
+from app import auth, config, database, main as m, models
 from app.database_security import install_folder_guards
 
 
 @pytest.fixture
 def secure_app(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'security.db'}", connect_args={"check_same_thread": False})
-    m.Base.metadata.create_all(engine)
+    models.Base.metadata.create_all(engine)
     with engine.begin() as connection:
         install_folder_guards(connection)
-    monkeypatch.setattr(m, "engine", engine)
-    monkeypatch.setattr(m, "SessionLocal", sessionmaker(engine, autoflush=False))
-    monkeypatch.setattr(m, "APP_ENV", "production")
-    monkeypatch.setattr(m, "configured_origins", ["https://tracker.test"])
+    monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(database, "SessionLocal", sessionmaker(engine, autoflush=False))
+    monkeypatch.setattr(config, "APP_ENV", "production")
+    monkeypatch.setattr(config, "configured_origins", ["https://tracker.test"])
     monkeypatch.setenv("PUBLIC_ORIGIN", "https://tracker.test")
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client")
     monkeypatch.setenv("ALLOWED_EMAILS", "a@example.test,b@example.test")
     monkeypatch.setattr(m.app.state, "disable_auth", False, raising=False)
     monkeypatch.setattr(m.app.state, "disable_catalogue_refresh", True, raising=False)
-    monkeypatch.setattr(m.id_token, "verify_oauth2_token", lambda token, *_: {
+    monkeypatch.setattr(auth.id_token, "verify_oauth2_token", lambda token, *_: {
         "email": f"{token}@example.test", "email_verified": True})
-    m.RATE_LIMIT_BUCKETS.clear()
+    auth.RATE_LIMIT_BUCKETS.clear()
     with TestClient(m.app, base_url="https://tracker.test", headers={"Origin": "https://tracker.test"}) as client:
         assert client.get("/api/v1/session", headers={"Authorization": "Bearer a"}).status_code == 200
         yield client, engine
@@ -45,16 +45,16 @@ def secure_app(tmp_path, monkeypatch):
 
 def test_logout_revokes_copied_cookie_and_host_cannot_authorize_origin(secure_app):
     client, engine = secure_app
-    token = client.cookies.get(m.SESSION_COOKIE)
+    token = client.cookies.get(auth.SESSION_COOKIE)
     assert "secure" in client.get("/api/v1/session", headers={"Authorization": "Bearer a"}).headers["set-cookie"].lower()
     # Use the current cookie for the replay assertion.
-    token = client.cookies.get(m.SESSION_COOKIE)
+    token = client.cookies.get(auth.SESSION_COOKIE)
     assert client.post("/api/v1/folders", json={"name": "forged"}, headers={
         "Host": "attacker.test", "Origin": "https://attacker.test"}).status_code == 403
     assert client.post("/api/v1/session/logout").status_code == 200
-    assert client.get("/api/v1/session", headers={"Cookie": f"{m.SESSION_COOKIE}={token}"}).status_code == 401
+    assert client.get("/api/v1/session", headers={"Cookie": f"{auth.SESSION_COOKIE}={token}"}).status_code == 401
     with Session(engine) as db:
-        row = db.get(m.BrowserSession, hashlib.sha256(token.encode()).hexdigest())
+        row = db.get(models.BrowserSession, hashlib.sha256(token.encode()).hexdigest())
         assert row.revoked and token not in row.identity
 
 
@@ -62,7 +62,7 @@ def test_logout_revokes_copied_cookie_and_host_cannot_authorize_origin(secure_ap
 def test_calendar_move_after_session_read_burst(secure_app, monkeypatch, local):
     client, _ = secure_app
     if local:
-        monkeypatch.setattr(m, "APP_ENV", "development")
+        monkeypatch.setattr(config, "APP_ENV", "development")
         client = TestClient(m.app, base_url="http://localhost:8000", client=("127.0.0.1", 50000))
 
     source, target = "2026-11-17", "2026-11-18"
@@ -86,7 +86,7 @@ def test_sign_in_throttle_blocks_token_verification_and_keeps_sessions_working(s
     def unexpected_verification(*_args):
         pytest.fail("Rate-limited sign-ins should stop before Google token verification")
 
-    monkeypatch.setattr(m.id_token, "verify_oauth2_token", unexpected_verification)
+    monkeypatch.setattr(auth.id_token, "verify_oauth2_token", unexpected_verification)
     limited = anonymous.get("/api/v1/session", headers={"Authorization": "Bearer a"})
     assert limited.status_code == 429
     assert int(limited.headers["Retry-After"]) > 0
@@ -149,7 +149,7 @@ def test_workout_save_with_lost_response_can_be_retried_by_the_same_device(secur
 
 def test_session_expiry_allowlist_and_missing_origins(secure_app, monkeypatch):
     client, engine = secure_app
-    token = client.cookies.get(m.SESSION_COOKIE)
+    token = client.cookies.get(auth.SESSION_COOKIE)
     for origin in ("null", "https://attacker.test", "https://tracker.test.attacker.test"):
         assert client.post("/api/v1/folders", json={"name": "Rejected"}, headers={"Origin": origin}).status_code == 403
     client.headers.pop("Origin")
@@ -160,7 +160,7 @@ def test_session_expiry_allowlist_and_missing_origins(secure_app, monkeypatch):
     engine.dispose()
     assert client.get("/api/v1/session").status_code == 200
     with Session(engine) as db:
-        db.get(m.BrowserSession, hashlib.sha256(token.encode()).hexdigest()).expires = 0
+        db.get(models.BrowserSession, hashlib.sha256(token.encode()).hexdigest()).expires = 0
         db.commit()
     assert client.get("/api/v1/session").status_code == 401
 
@@ -193,16 +193,16 @@ def test_folder_ownership_is_enforced_in_api_and_database(secure_app):
     with pytest.raises(IntegrityError), engine.begin() as connection:
         connection.exec_driver_sql("UPDATE routines SET folder_id=? WHERE id=?", (b, routine))
     with Session(engine) as db:
-        assert db.get(m.Routine, routine).folder_id == a
+        assert db.get(models.Routine, routine).folder_id == a
 
 
 @pytest.mark.parametrize("actions", [("confirm", "confirm"), ("confirm", "reject")])
 def test_proposal_resolution_is_atomic(secure_app, actions):
     _, engine = secure_app
     with Session(engine) as db:
-        conversation = m.AIConversation(owner_email="a@example.test", title="Test")
+        conversation = models.AIConversation(owner_email="a@example.test", title="Test")
         db.add(conversation); db.flush()
-        proposal = m.AIChangeProposal(conversation_id=conversation.id, operation="create_routine",
+        proposal = models.AIChangeProposal(conversation_id=conversation.id, operation="create_routine",
             payload=json.dumps({"name": "Once", "exercises": []}), summary="Once")
         db.add(proposal); db.commit(); identity = proposal.id
     barrier = Barrier(2)
@@ -220,8 +220,8 @@ def test_proposal_resolution_is_atomic(secure_app, actions):
         event.remove(engine, "before_cursor_execute", synchronize)
     assert all(code in (200, 409) for code in statuses)
     with Session(engine) as db:
-        state = db.get(m.AIChangeProposal, identity).status
-        count = db.scalar(select(func.count()).select_from(m.Routine))
+        state = db.get(models.AIChangeProposal, identity).status
+        count = db.scalar(select(func.count()).select_from(models.Routine))
         assert count == (1 if state == "applied" else 0)
         assert state in ("applied", "rejected")
 
@@ -232,7 +232,7 @@ def test_app_env_fails_closed(tmp_path, value, expected):
     environment.update({"PYTHON_DOTENV_DISABLED": "1", "DATABASE_URL": f"sqlite:///{tmp_path / 'env.db'}"})
     if value is not None:
         environment["APP_ENV"] = value
-    result = subprocess.run([sys.executable, "-c", "from app import main; print(main.APP_ENV, main.DOCS_ENABLED)"],
+    result = subprocess.run([sys.executable, "-c", "from app import config, main; print(config.APP_ENV, config.DOCS_ENABLED)"],
         cwd=Path(__file__).resolve().parents[1], env=environment, capture_output=True, text=True, timeout=120)
     if expected is None:
         assert result.returncode != 0
@@ -240,6 +240,15 @@ def test_app_env_fails_closed(tmp_path, value, expected):
     else:
         assert result.returncode == 0, result.stderr
         assert result.stdout.split()[-2:] == [expected, str(expected == "development")]
+
+
+def _api_routes(routes):
+    """Every route, including those inside included routers, which newer FastAPI versions keep nested."""
+    for route in routes:
+        if hasattr(route, "original_router"):
+            yield from _api_routes(route.original_router.routes)
+        else:
+            yield route
 
 
 def _signed_in_client(account: str) -> TestClient:
@@ -251,7 +260,7 @@ def _signed_in_client(account: str) -> TestClient:
 def _account_a_with_data(a: TestClient, engine) -> dict:
     """Give account A one of everything an ID-based route can reach."""
     with Session(engine) as db:
-        exercise = m.Exercise(wger_id="isolation-bench", name="Isolation Bench Press", equipment="Barbell", primary_muscle="Chest", muscle_group="Chest")
+        exercise = models.Exercise(wger_id="isolation-bench", name="Isolation Bench Press", equipment="Barbell", primary_muscle="Chest", muscle_group="Chest")
         db.add(exercise); db.commit(); exercise_id = exercise.id
     custom = a.post("/api/v1/exercises/custom", json={"name": "A secret exercise", "primary_muscle": "Chest"}).json()["id"]
     folder = a.post("/api/v1/folders", json={"name": "A folder"}).json()["id"]
@@ -271,7 +280,7 @@ def _account_a_with_data(a: TestClient, engine) -> dict:
         assert response.status_code == 200, response.text
     conversation = a.post("/api/v1/ai/conversations", json={"title": "A chat"}).json()["id"]
     with Session(engine) as db:
-        proposal = m.AIChangeProposal(conversation_id=conversation, operation="create_routine",
+        proposal = models.AIChangeProposal(conversation_id=conversation, operation="create_routine",
                                       payload=json.dumps({"name": "A proposal", "exercises": []}), summary="A proposal")
         db.add(proposal); db.commit(); proposal_id = proposal.id
     return {"exercise": exercise_id, "custom": custom, "folder": folder, "routine": routine, "draft": draft, "completed": completed,
@@ -350,7 +359,7 @@ def test_one_account_cannot_read_or_change_another_accounts_data(secure_app, mon
         ("POST", "/api/v1/exercises/custom", {"name": "Isolation Bench Press", "primary_muscle": "Legs"}),
     ]
     # A new route with an ID or date in its path must be added to the attacks above.
-    id_routes = {(method, route.path) for route in m.app.routes
+    id_routes = {(method, route.path) for route in _api_routes(m.app.routes)
                  if isinstance(route, APIRoute) and "{" in route.path and route.path.startswith("/api/v1/")
                  and not route.path.startswith(("/api/v1/demo", "/api/v1/health")) for method in route.methods}
     assert id_routes == set(attacks), f"Add cross-account checks for: {sorted(id_routes ^ set(attacks))}"
@@ -378,7 +387,7 @@ def test_one_account_cannot_read_or_change_another_accounts_data(secure_app, mon
 def test_custom_exercises_stay_private_to_their_account(secure_app):
     a, engine = secure_app
     with Session(engine) as db:
-        catalogue = m.Exercise(wger_id="isolation-squat", name="Isolation Squat", equipment="Barbell", primary_muscle="Quadriceps", muscle_group="Legs")
+        catalogue = models.Exercise(wger_id="isolation-squat", name="Isolation Squat", equipment="Barbell", primary_muscle="Quadriceps", muscle_group="Legs")
         db.add(catalogue); db.commit(); catalogue_id = catalogue.id
     custom = a.post("/api/v1/exercises/custom", json={"name": "A secret exercise", "primary_muscle": "Chest"}).json()
     assert custom["name"] == "A secret exercise"
@@ -403,8 +412,8 @@ def test_custom_exercises_stay_private_to_their_account(secure_app):
         assert any(item["id"] == catalogue_id for item in b.get("/api/v1/exercises", params={"q": "squat"}).json())
     assert [item["id"] for item in a.get("/api/v1/exercises", params={"q": "secret"}).json()] == [custom["id"]]
     with Session(engine) as db:
-        assert db.get(m.Exercise, catalogue_id).primary_muscle == "Quadriceps"
-        assert db.get(m.Exercise, custom["id"]).owner_email == "a@example.test"
+        assert db.get(models.Exercise, catalogue_id).primary_muscle == "Quadriceps"
+        assert db.get(models.Exercise, custom["id"]).owner_email == "a@example.test"
     assert a.delete(f"/api/v1/exercises/custom/{custom['id']}").status_code == 200
     assert a.get("/api/v1/exercises", params={"q": "secret"}).json() == []
 
@@ -412,49 +421,49 @@ def test_custom_exercises_stay_private_to_their_account(secure_app):
 def test_signed_in_requests_cannot_change_shared_catalogue_exercises(secure_app):
     _, engine = secure_app
     with Session(engine) as db:
-        catalogue = m.Exercise(wger_id="isolation-row", name="Isolation Row", equipment="Cable", primary_muscle="Lats", muscle_group="Back")
+        catalogue = models.Exercise(wger_id="isolation-row", name="Isolation Row", equipment="Cable", primary_muscle="Lats", muscle_group="Back")
         db.add(catalogue); db.commit(); catalogue_id = catalogue.id
     with Session(engine, info={"owner_email": "a@example.test"}) as db:
-        db.get(m.Exercise, catalogue_id).primary_muscle = "Chest"
+        db.get(models.Exercise, catalogue_id).primary_muscle = "Chest"
         with pytest.raises(PermissionError):
             db.flush()
     with Session(engine, info={"owner_email": "a@example.test"}) as db:
-        db.delete(db.get(m.Exercise, catalogue_id))
+        db.delete(db.get(models.Exercise, catalogue_id))
         with pytest.raises(PermissionError):
             db.flush()
     with Session(engine, info={"owner_email": "a@example.test"}) as db:
-        db.add(m.Exercise(wger_id="forged", name="Forged catalogue row"))
+        db.add(models.Exercise(wger_id="forged", name="Forged catalogue row"))
         with pytest.raises(PermissionError):
             db.flush()
     with Session(engine) as db:
-        assert db.get(m.Exercise, catalogue_id).primary_muscle == "Lats"
+        assert db.get(models.Exercise, catalogue_id).primary_muscle == "Lats"
 
 
 def test_existing_custom_exercises_are_assigned_to_the_one_account_using_them(tmp_path):
     from app.exercise_ownership import assign_custom_exercise_owners
     engine = create_engine(f"sqlite:///{tmp_path / 'owners.db'}")
-    m.Base.metadata.create_all(engine)
+    models.Base.metadata.create_all(engine)
     with Session(engine) as db:
         def exercise(name, wger_id=None):
-            item = m.Exercise(name=name, wger_id=wger_id); db.add(item); db.flush(); return item.id
+            item = models.Exercise(name=name, wger_id=wger_id); db.add(item); db.flush(); return item.id
         catalogue, routine_only, workout_only, override_only, shared, unused = (
             exercise("Catalogue", "catalogue-1"), exercise("Routine only"), exercise("Workout only"),
             exercise("Override only"), exercise("Used by two"), exercise("Unused"))
-        routine = m.Routine(name="A routine", owner_email="a@example.test"); db.add(routine); db.flush()
-        db.add_all([m.RoutineExercise(routine_id=routine.id, exercise_id=routine_only, position=0, planned_sets=3),
-                    m.RoutineExercise(routine_id=routine.id, exercise_id=catalogue, position=1, planned_sets=3),
-                    m.RoutineExercise(routine_id=routine.id, exercise_id=shared, position=2, planned_sets=3)])
-        workout = m.Workout(name="B workout", owner_email="b@example.test"); db.add(workout); db.flush()
-        db.add_all([m.WorkoutExercise(workout_id=workout.id, cached_exercise_id=workout_only, name="Workout only", position=0),
-                    m.WorkoutExercise(workout_id=workout.id, cached_exercise_id=shared, name="Used by two", position=1)])
-        other = m.Routine(name="C routine", owner_email="c@example.test"); db.add(other); db.flush()
-        db.add(m.CalendarAssignment(day=date(2026, 3, 1), owner_email="c@example.test", routine_id=other.id,
+        routine = models.Routine(name="A routine", owner_email="a@example.test"); db.add(routine); db.flush()
+        db.add_all([models.RoutineExercise(routine_id=routine.id, exercise_id=routine_only, position=0, planned_sets=3),
+                    models.RoutineExercise(routine_id=routine.id, exercise_id=catalogue, position=1, planned_sets=3),
+                    models.RoutineExercise(routine_id=routine.id, exercise_id=shared, position=2, planned_sets=3)])
+        workout = models.Workout(name="B workout", owner_email="b@example.test"); db.add(workout); db.flush()
+        db.add_all([models.WorkoutExercise(workout_id=workout.id, cached_exercise_id=workout_only, name="Workout only", position=0),
+                    models.WorkoutExercise(workout_id=workout.id, cached_exercise_id=shared, name="Used by two", position=1)])
+        other = models.Routine(name="C routine", owner_email="c@example.test"); db.add(other); db.flush()
+        db.add(models.CalendarAssignment(day=date(2026, 3, 1), owner_email="c@example.test", routine_id=other.id,
                                     workout_override=json.dumps({"exercises": [{"exercise_id": override_only}]})))
         db.commit()
     with engine.begin() as connection:
         assert assign_custom_exercise_owners(connection) == 3
     with Session(engine) as db:
-        owners = {item.name: item.owner_email for item in db.scalars(select(m.Exercise))}
+        owners = {item.name: item.owner_email for item in db.scalars(select(models.Exercise))}
     assert owners == {"Catalogue": None, "Routine only": "a@example.test", "Workout only": "b@example.test",
                       "Override only": "c@example.test", "Used by two": None, "Unused": None}
     with engine.begin() as connection:
