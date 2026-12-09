@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import BodyweightEntry, Exercise, Workout, WorkoutExercise
-from .muscles import ARTWORK_OVERRIDES, GROUPS, INDIVIDUAL_MUSCLES, TERTIARY_MUSCLES, WGER_GROUP_REGIONS, canonical_muscle, dashboard_muscles, exercise_muscle, group_for, stored_secondary_muscles
+from .muscles import ARTWORK_OVERRIDES, COMPANION_MUSCLES, GROUPS, INDIVIDUAL_MUSCLES, TERTIARY_MUSCLES, WGER_GROUP_REGIONS, canonical_muscle, dashboard_muscles, exercise_muscle, group_for, stored_secondary_muscles
 from .workouts import tracks_completion, training_sets
 
 
@@ -240,18 +240,25 @@ def exercise_body_map(*, name: str, primary: Optional[str], secondary: list[str]
     stored_primary = canonical_muscle(primary)
     sources = [("primary", primary if stored_primary and stored_primary.casefold() != "unmapped" else group)]
     sources += [("secondary", muscle) for muscle in stored_secondary_muscles("|".join(secondary))]
-    names: dict[str, list[str]] = {"primary": [], "secondary": []}
+    entries: list[tuple[str, str, Optional[str]]] = []  # role, legend name, artwork name
+    for role, label in sources:
+        resolved = exercise_muscle(label, name, set(artwork))
+        if resolved and all(resolved[0] != listed for _, listed, _ in entries):
+            entries.append((role, *resolved))
+    for index, (role, legend, _) in reversed(list(enumerate(entries))):
+        companion = exercise_muscle(COMPANION_MUSCLES.get(legend), name, set(artwork))
+        if companion and all(companion[0] != listed for _, listed, _ in entries):
+            entries.insert(index, (role, *companion))
     # One layer per named muscle, so a legend entry can point at its own layer. Two names can share
     # artwork (front and side delts); a name without artwork (rear delts) is listed but not drawn.
     layers = []
-    for role, label in sources:
-        resolved = exercise_muscle(label, name, set(artwork))
-        if resolved is None or any(resolved[0] in listed for listed in names.values()):
-            continue
-        legend, artwork_key = resolved
-        names[role].append(legend)
+    for role, legend, artwork_key in entries:
         muscle = artwork.get(artwork_key) if artwork_key else None
         image = artwork_image(muscle, role) if muscle else None
         if muscle and image:
             layers.append({"id": muscle.get("id"), "name": legend, "is_front": muscle.get("is_front", True), "image_url": image, "role": role})
-    return {"primary": names["primary"], "secondary": names["secondary"], "muscles": layers}
+    return {
+        "primary": [legend for role, legend, _ in entries if role == "primary"],
+        "secondary": [legend for role, legend, _ in entries if role == "secondary"],
+        "muscles": layers,
+    }

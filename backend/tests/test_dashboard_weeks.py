@@ -227,6 +227,8 @@ def test_exercise_body_map_names_and_highlights_primary_and_secondary_muscles(mo
         {'id': 2, 'name': 'Anterior deltoid', 'name_en': 'Shoulders', 'is_front': True, 'image_url_main': '/delt-main.svg', 'image_url_secondary': '/delt-secondary.svg'},
         {'id': 5, 'name': 'Triceps brachii', 'name_en': 'Triceps', 'is_front': False, 'image_url_main': '/tri-main.svg', 'image_url_secondary': '/tri-secondary.svg'},
         {'id': 11, 'name': 'Biceps femoris', 'name_en': 'Hamstrings', 'is_front': False, 'image_url_main': '/ham-main.svg', 'image_url_secondary': '/ham-secondary.svg'},
+        {'id': 1, 'name': 'Biceps brachii', 'name_en': 'Biceps', 'is_front': True, 'image_url_main': '/biceps-main.svg', 'image_url_secondary': '/biceps-secondary.svg'},
+        {'id': 13, 'name': 'Brachialis', 'name_en': '', 'is_front': True, 'image_url_main': '/brachialis-main.svg', 'image_url_secondary': '/brachialis-secondary.svg'},
     ])
     url = '/api/v1/dashboard/exercise-body-map'
     bench = client.get(url, params={'name': 'Bench Press', 'primary': 'Primary: Chest · Secondary: Shoulders, Triceps', 'secondary': ['Shoulders', 'Triceps', 'Chest'], 'group': 'Chest'}).json()
@@ -246,3 +248,10 @@ def test_exercise_body_map_names_and_highlights_primary_and_secondary_muscles(mo
     rear = client.get(url, params={'name': 'Rear delt fly', 'primary': 'Shoulders'}).json()
     assert rear == {'primary': ['Rear delts'], 'secondary': [], 'muscles': []}
     assert client.get(url, params={'name': 'Plank', 'primary': 'Unmapped'}).json() == {'primary': [], 'secondary': [], 'muscles': []}
+    # Wger lists preacher curls under the brachialis alone; the biceps it lies under is drawn with it.
+    preacher = client.get(url, params={'name': 'Preacher Curls', 'primary': 'Brachialis', 'group': 'Arms'}).json()
+    assert preacher['primary'] == ['Biceps', 'Brachialis'] and preacher['secondary'] == []
+    assert [(m['id'], m['role']) for m in preacher['muscles']] == [(1, 'primary'), (13, 'primary')]
+    # An exercise that already lists the biceps keeps its own roles.
+    press_ups = client.get(url, params={'name': 'Close-grip Press-ups', 'primary': 'Brachialis', 'secondary': ['Biceps', 'Triceps']}).json()
+    assert press_ups['primary'] == ['Brachialis'] and press_ups['secondary'] == ['Biceps', 'Triceps']

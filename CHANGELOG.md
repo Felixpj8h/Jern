@@ -6,6 +6,7 @@
 - Stats rules: warm-ups and unchecked sets are left out, as in History → Analysis. Estimated 1RM uses Epley, like exercise progress. The best set has the highest estimated 1RM, then the heavier weight. Volume is weight × reps. Exercises only logged at 0 kg show reps instead, and 1RM is marked unavailable rather than zero. Loads are in kg, as everywhere in Jern.
 - Add `GET /api/v1/dashboard/exercise-body-map` and its read-only demo route. It names an exercise's primary and secondary muscles (bench press: Chest; Front delts, Triceps) and returns the heat map's artwork for them. Shoulders and broad groups are narrowed by the exercise name, as on the dashboard.
 - The muscle map reuses the dashboard's figures with solid primary and muted secondary highlights in the theme accent, stronger contrast in dark mode, and a legend whose muscles can be tapped to spotlight them. A muscle without artwork, such as rear delts, is listed as not drawn.
+- Curls that wger lists under the brachialis alone, such as preacher and concentration curls, now also highlight the biceps in the same role. The brachialis lies under the biceps and its artwork is a thin strip, so those curls showed only a sliver. Stored muscle data is unchanged.
 - Draw the hamstrings with Jern's own artwork (`public/muscles/hamstrings.svg`), traced on the body figure, because wger's shows only a thin strip. The dashboard heat map uses it too.
 - History → Analysis and Stats now share one helper for grouping logged exercises. The chart step helper moved to `shared/lib`.
 

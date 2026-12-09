@@ -137,6 +137,10 @@ MUSCLE_LABELS = {"Pectoralis major": "Chest", "Obliquus externus abdominis": "Ob
 # Jern's own artwork (served by the web app) where wger's is incomplete: wger draws the
 # hamstrings as a thin strip of biceps femoris on each thigh.
 ARTWORK_OVERRIDES = {"Hamstrings": "/muscles/hamstrings.svg"}
+# A muscle the map draws together with a listed one. Wger lists some curls (preacher, concentration)
+# under the brachialis alone, but it lies under the biceps, which always works with it, and its
+# artwork is a thin strip at the elbow. The dashboard already counts the brachialis as biceps.
+COMPANION_MUSCLES = {"Brachialis": "Biceps"}
 
 
 def exercise_muscle(label: Optional[str], exercise_name: str, artwork_names: set[str]) -> Optional[tuple[str, Optional[str]]]:
