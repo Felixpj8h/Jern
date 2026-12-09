@@ -1,0 +1,434 @@
+/* Exercise stats. Desktop: exercise list, progress and muscles in three columns that fit the screen.
+   Phones: one column with an exercise picker sheet and a Muscles / Recent sessions switch. */
+
+@media (min-width: 761px) {
+  main.workspace:has(.exercise-stats) {
+    width: calc(100% - 224px) !important;
+    max-width: none !important;
+    margin-left: 224px !important;
+    padding: clamp(20px, 3vh, 36px) clamp(24px, 2.6vw, 44px) clamp(16px, 2.4vh, 28px) !important;
+  }
+}
+
+/* Header */
+.stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: clamp(14px, 2vh, 20px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.stats-head h1 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: clamp(28px, 2.4vw, 36px);
+  font-weight: 700;
+  letter-spacing: -.045em;
+  line-height: 1.1;
+}
+.stats-head .weight-ranges { flex: none; }
+.stats-page-status { margin: 28px 0; color: var(--text-secondary); font-size: 14px; }
+.stats-page-empty {
+  margin: 32px 0;
+  padding: 36px 24px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 14px;
+  text-align: center;
+}
+.stats-page-empty h2 { margin: 0 0 6px; color: var(--text-primary); font-size: 20px; letter-spacing: -.02em; }
+.stats-page-empty p { margin: 0; color: var(--text-secondary); font-size: 14px; }
+
+/* Columns */
+.stats-layout {
+  display: grid;
+  grid-template-columns: clamp(180px, 14vw, 240px) minmax(0, 1fr) clamp(300px, 30vw, 520px);
+}
+.stats-exercises {
+  display: flex;
+  flex-direction: column;
+  padding: 22px clamp(16px, 1.6vw, 24px) 0 0;
+  border-right: 1px solid var(--border-subtle);
+}
+.stats-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 22px clamp(18px, 2vw, 30px) 0;
+  border-right: 1px solid var(--border-subtle);
+}
+.stats-muscles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 22px 0 0 clamp(18px, 2vw, 30px);
+}
+
+/* Exercise list */
+.stats-exercise-list { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.stats-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text-muted);
+}
+.stats-search:focus-within { border-color: var(--accent); }
+.stats-search svg { flex: none; width: 17px; height: 17px; }
+.stats-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 14px;
+  outline: none !important;
+}
+.stats-search input::placeholder { color: var(--text-muted); }
+.stats-exercise-list ul {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-height: 0;
+  margin: 14px 0 0;
+  padding: 0 0 12px;
+  overflow-y: auto;
+  list-style: none;
+}
+.stats-exercise-list li button {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  transition: background-color .15s ease, color .15s ease;
+}
+.stats-exercise-list li button:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
+.stats-exercise-list li button.active { background: var(--bg-active); color: var(--text-primary); }
+.stats-list-empty { margin: 14px 2px; color: var(--text-muted); font-size: 13px; }
+
+/* Selected exercise and headline stats */
+.stats-exercise-name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: clamp(22px, 1.9vw, 28px);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats-picker-trigger, .stats-view-switch { display: none !important; }
+.stats-tiles {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 16px 0 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.stats-tiles > div { min-width: 0; padding: 0 clamp(10px, 1.2vw, 18px); }
+.stats-tiles > div:first-child { padding-left: 0; }
+.stats-tiles > div + div { border-left: 1px solid var(--border-subtle); }
+.stats-tiles dt { color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.stats-tiles dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; margin: 6px 0 0; }
+.stats-tiles strong {
+  color: var(--text-primary);
+  font-size: clamp(20px, 1.8vw, 28px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -.04em;
+  white-space: nowrap;
+}
+.stats-tiles .stats-unavailable { color: var(--text-muted); }
+.stats-change { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
+.stats-change.up { color: var(--accent-bright); }
+.stats-note { color: var(--text-muted); font-size: 12px; }
+
+/* Section headings */
+.stats-section-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 12px; }
+.stats-progress h3, .stats-sessions h3 { margin: 0; color: var(--text-primary); font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+.stats-muscles h2 { margin: 0 0 10px; color: var(--text-primary); font-size: clamp(20px, 1.7vw, 26px); font-weight: 700; letter-spacing: -.035em; }
+
+/* Progress chart */
+.stats-progress { flex: none; }
+.stats-chart {
+  --stats-chart-color: var(--chart-accent, var(--accent-bright));
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-rows: clamp(150px, 25vh, 250px) auto;
+  column-gap: 10px;
+}
+.stats-chart-axis { position: relative; }
+.stats-chart-axis span {
+  position: absolute;
+  right: 0;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+.stats-chart-plot { position: relative; touch-action: pan-y; }
+.stats-chart-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.stats-chart-grid line { stroke: var(--border-subtle); stroke-dasharray: 3 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.stats-chart-line { fill: none; stroke: var(--stats-chart-color); stroke-linecap: round; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.stats-chart-guide { stroke: var(--border-medium); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.stats-chart-point {
+  position: absolute;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  transform: translate(-50%, -50%);
+}
+.stats-chart-point::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 2px solid var(--stats-chart-color);
+  border-radius: 50%;
+  background: var(--bg-main);
+  opacity: 0;
+  transform: scale(.5);
+  transition: opacity .2s ease, transform .25s cubic-bezier(.2, .8, .2, 1);
+}
+.stats-chart-point.active::after, .stats-chart-point.only::after, .stats-chart-point:focus-visible::after { opacity: 1; transform: scale(1); }
+.stats-chart .weight-point-popover { z-index: 8; }
+.stats-chart .weight-point-popover.below { transform: translate(-50%, 14px); }
+.stats-chart .weight-point-popover.at-start.below { transform: translate(0, 14px); }
+.stats-chart .weight-point-popover.at-end.below { transform: translate(-100%, 14px); }
+.stats-chart-dates {
+  display: flex;
+  grid-column: 2;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-chart-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  min-height: clamp(150px, 25vh, 250px);
+  padding: 16px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 10px;
+  text-align: center;
+}
+.stats-chart-empty p { margin: 0; color: var(--text-primary); font-size: 14px; font-weight: 650; }
+.stats-chart-empty span { color: var(--text-muted); font-size: 12px; }
+.stats-chart-empty button, .stats-muscles-status button {
+  margin-top: 8px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  background: var(--accent-deep);
+  color: var(--accent-bright);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Recent sessions */
+.stats-sessions { margin-top: 20px; }
+.stats-sessions h3 { margin-bottom: 6px; }
+.stats-sessions table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.stats-sessions th {
+  position: sticky;
+  top: 0;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-main);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+.stats-sessions td { padding: 10px 6px; border-bottom: 1px solid var(--border-subtle); color: var(--text-primary); white-space: nowrap; }
+.stats-sessions :is(th, td):first-child { padding-left: 0; }
+.stats-sessions :is(th, td):nth-child(3) { text-align: center; }
+.stats-sessions :is(th, td):last-child { padding-right: 0; text-align: right; }
+.stats-sessions-empty { margin: 6px 0 0; color: var(--text-muted); font-size: 13px; }
+
+/* Muscles worked: primary in the theme accent, secondary in a muted accent, the rest of the body neutral.
+   The figures keep the artwork's proportions, so their captions sit right under them. */
+.exercise-muscle-map {
+  --heatmap-color: var(--chart-accent, var(--accent-bright));
+  --heatmap-secondary-color: color-mix(in srgb, var(--heatmap-color) 50%, var(--bg-main));
+  --heatmap-highlight-filter: brightness(1);
+  display: flex;
+  flex-direction: column;
+}
+.exercise-muscle-map .heatmap-bodies { width: 100%; max-width: 460px; gap: 6px; margin: 0 auto; animation: heatmap-in .22s ease-out; }
+.exercise-muscle-map .heatmap-figure { width: 100%; height: auto; aspect-ratio: 200 / 369; }
+.exercise-muscle-map .heatmap-bodies figcaption { margin-top: 8px; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.exercise-muscle-map .heatmap-layer { transition: opacity .2s ease; }
+.exercise-muscle-map.is-updating .heatmap-bodies { opacity: .55; transition: opacity .15s ease; }
+/* Dark themes draw the body as light line art; keep it in the background so the muscles carry the figure. */
+.app.dark .exercise-muscle-map .heatmap-base { opacity: .26; }
+.app.dark .exercise-muscle-map { --heatmap-secondary-color: color-mix(in srgb, var(--heatmap-color) 66%, #000); }
+
+.stats-muscle-legend { display: grid; gap: 12px; margin: 18px 0 0; padding: 16px 0 0; border-top: 1px solid var(--border-subtle); }
+.stats-muscle-legend > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: 10px; }
+.stats-muscle-legend dt { display: flex; align-items: center; gap: 8px; min-height: 30px; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.stats-muscle-legend dt i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.stats-muscle-legend [data-role="primary"] dt i { background: var(--heatmap-color); }
+.stats-muscle-legend [data-role="secondary"] dt i { background: var(--heatmap-secondary-color); }
+.stats-muscle-legend dd { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.stats-muscle-chip {
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 1px solid var(--border-medium);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color .15s ease, border-color .15s ease;
+}
+.stats-muscle-legend [data-role="primary"] .stats-muscle-chip { border-color: color-mix(in srgb, var(--heatmap-color) 55%, transparent); background: color-mix(in srgb, var(--heatmap-color) 12%, transparent); }
+.stats-muscle-chip:hover, .stats-muscle-legend .stats-muscle-chip[aria-pressed="true"] { border-color: var(--heatmap-color); background: color-mix(in srgb, var(--heatmap-color) 22%, transparent); }
+.stats-muscle-chip.not-drawn { border-style: dashed; color: var(--text-secondary); }
+.stats-muscles-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 220px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+.stats-delayed { animation: heatmap-in .2s ease-out .4s both; }
+.stats-muscles-empty {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .exercise-muscle-map .heatmap-bodies, .stats-delayed { animation: none; }
+}
+
+/* Large screens: the page fits the window; the exercise list and the sessions table scroll on their own. */
+@media (min-width: 1100px) and (min-height: 620px) {
+  main.workspace:has(.exercise-stats) { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
+  .exercise-stats { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .stats-layout { flex: 1; min-height: 0; }
+  .stats-exercises, .stats-detail, .stats-muscles { min-height: 0; }
+  .stats-sessions { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .stats-table-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+  /* The figures center in the column above the legend and never push it off a short screen. */
+  .exercise-muscle-map { flex: 1; min-height: 0; padding-bottom: 8px; }
+  .exercise-muscle-map .heatmap-bodies { flex: 1; align-content: center; min-height: 0; }
+  .exercise-muscle-map .heatmap-figure { max-height: calc(100dvh - 330px); }
+}
+
+/* Tablets: the muscles move under the progress column. */
+@media (min-width: 761px) and (max-width: 1099px) {
+  .stats-layout { grid-template-columns: clamp(180px, 22vw, 230px) minmax(0, 1fr); }
+  .stats-detail { border-right: 0; }
+  .stats-muscles { grid-column: 2; margin-top: 24px; padding: 22px clamp(18px, 2vw, 30px) 24px; border-top: 1px solid var(--border-subtle); }
+}
+
+/* Phones */
+@media (max-width: 760px) {
+  main.workspace:has(.exercise-stats) { padding-bottom: calc(var(--mobile-nav-height) + 20px) !important; }
+  .stats-head { flex-direction: column; align-items: stretch; gap: 14px; padding-bottom: 0; border-bottom: 0; }
+  .stats-head h1 { font-size: 28px; }
+  .stats-head .weight-ranges { height: 40px; }
+  .stats-head .weight-ranges button { flex: 1; min-width: 0; font-size: 13px; }
+  .stats-layout { display: block; }
+  .stats-exercises { display: none; }
+  .stats-detail, .stats-muscles { padding: 0; border: 0; }
+  .stats-exercise-name, .stats-sessions h3, .stats-muscles h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .stats-picker-trigger {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    margin-top: 16px;
+    padding: 10px 14px;
+    border: 1px solid var(--border-medium);
+    border-radius: 10px;
+    background: var(--field);
+    color: var(--text-primary);
+    text-align: left;
+  }
+  .stats-picker-trigger > span { display: grid; gap: 2px; min-width: 0; overflow: hidden; font-size: 17px; font-weight: 700; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
+  .stats-picker-trigger small { color: var(--text-secondary); font-size: 11px; font-weight: 600; letter-spacing: 0; }
+  .stats-picker-trigger svg { flex: none; width: 22px; height: 22px; color: var(--text-secondary); }
+  .stats-tiles { margin-top: 14px; padding-bottom: 14px; }
+  .stats-tiles > div { padding: 0 10px; }
+  .stats-tiles dt { font-size: 12px; }
+  .stats-tiles dd { flex-direction: column; align-items: flex-start; }
+  .stats-tiles strong { font-size: clamp(17px, 5.2vw, 22px); }
+  .stats-chart { grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: 190px auto; column-gap: 6px; }
+  .stats-chart-empty { min-height: 190px; }
+  .stats-view-switch { display: flex !important; margin-top: 26px; }
+  .stats-view-switch button { flex: 1; min-height: 36px; font-size: 13px; }
+  .exercise-stats[data-mobile-view="muscles"] .stats-sessions,
+  .exercise-stats[data-mobile-view="sessions"] .stats-muscles { display: none; }
+  .stats-sessions, .stats-muscles { margin-top: 14px; }
+  .stats-sessions table { font-size: 13px; }
+  .exercise-muscle-map .heatmap-bodies { max-width: 400px; }
+  .stats-muscle-legend > div { grid-template-columns: 88px minmax(0, 1fr); }
+}
+
+/* Phone exercise picker */
+.stats-sheet-wrap { position: fixed; inset: 0; z-index: 45; overflow: hidden; }
+.stats-sheet-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; background: transparent; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.stats-sheet {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  height: min(78dvh, calc(100% - var(--safe-area-top, 0px) - 24px));
+  padding: 16px max(16px, var(--safe-area-right, 0px)) calc(12px + var(--safe-area-bottom, 0px)) max(16px, var(--safe-area-left, 0px));
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 18px 18px 0 0;
+  background: var(--bg-surface);
+  box-shadow: 0 -16px 34px rgba(0, 0, 0, .28);
+  outline: none;
+  animation: more-sheet-up .2s cubic-bezier(.42, 0, .58, 1) both;
+}
+.stats-sheet-wrap.closing { pointer-events: none; }
+.stats-sheet-wrap.closing .stats-sheet { animation: more-sheet-down .15s cubic-bezier(.42, 0, .58, 1) both; }
+.stats-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.stats-sheet-head h2 { margin: 0; color: var(--text-primary); font-size: 18px; letter-spacing: -.02em; }
+.stats-sheet-head button { width: 34px; height: 34px; border-radius: 50%; background: var(--field); color: var(--text-secondary); font-size: 22px; line-height: 1; }
+.stats-sheet .stats-search input { font-size: 16px; }
+.stats-sheet .stats-exercise-list ul { overscroll-behavior: contain; }
+.stats-sheet .stats-exercise-list li button { padding: 13px 12px; font-size: 16px; }
+html[data-mobile-keyboard] .stats-sheet-wrap { inset: var(--mobile-visible-top) 0 auto; height: var(--mobile-visible-height); }
+html[data-mobile-keyboard] .stats-sheet { height: 100%; padding-bottom: 12px; border-radius: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .stats-sheet, .stats-sheet-wrap.closing .stats-sheet { animation: none; }
+}

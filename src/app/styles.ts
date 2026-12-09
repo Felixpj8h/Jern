@@ -13,5 +13,6 @@ import '../features/dashboard/bodyweight/bodyweight-chart-add.css';
 import '../features/calendar/calendar.css';
 import '../features/history/history-page.css';
 import '../features/history/history-analysis.css';
+import '../features/stats/stats.css';
 import '../styles/themes.css';
 import '../styles/surfaces.css';

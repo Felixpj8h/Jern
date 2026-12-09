@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { JernLogo } from '../shared/ui/JernLogo';
 import { GearIcon } from '../shared/ui/GearIcon';
+import { DashboardIcon } from '../features/dashboard/overview/DashboardIcon';
 import { requestSignOut } from '../features/auth/auth';
 import type { Page } from './types';
 import type { UserProfile } from '../features/auth/profile';
 
 export function Sidebar({ page, setPage, dark, setDark, user, coachActive = false, readOnly = false, exitDemo, hasActiveSession = false, logWorkout, footerContent }: { page: Page; setPage: (page: Page) => void; dark: boolean; setDark: (value: boolean) => void; user?: UserProfile; coachActive?: boolean; readOnly?: boolean; exitDemo?: () => void; hasActiveSession?: boolean; logWorkout?: () => void; footerContent?: ReactNode }) {
     const [failedPicture, setFailedPicture] = useState<string>();
-    const links: [Page, string, string][] = [['dashboard', '▦', 'Dashboard'], ['routines', '▤', 'Routines'], ['workout', '＋', 'Log workout'], ['coach', '✦', 'Coach'], ['calendar', '□', 'Calendar'], ['history', '◷', 'History'], ['health', '♡', 'Health']];
+    const links: [Page, ReactNode, string][] = [['dashboard', '▦', 'Dashboard'], ['routines', '▤', 'Routines'], ['workout', '＋', 'Log workout'], ['coach', '✦', 'Coach'], ['calendar', '□', 'Calendar'], ['history', '◷', 'History'], ['stats', <DashboardIcon key="icon" name="volume"/>, 'Stats'], ['health', '♡', 'Health']];
     const label = user?.name || user?.firstName || 'My training';
     return <aside className="sidebar"><JernLogo /><div className="person"><i>{user?.picture && failedPicture !== user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" onError={() => setFailedPicture(user.picture)} /> : (user?.firstName || 'M').charAt(0).toLocaleUpperCase()}</i><div><b>{label}</b>{readOnly && <small>Live demo · Read only</small>}</div></div><nav className="side-nav">{links.filter(([id]) => !readOnly || id !== 'health').map(([id, icon, linkLabel]) => <button key={id} disabled={readOnly && (id === 'workout' || id === 'coach')} className={`side-link ${page === id ? 'active' : ''}`} aria-current={page === id ? 'page' : undefined} onClick={() => id === 'workout' && logWorkout ? logWorkout() : setPage(id)}><i aria-hidden="true">{id === 'workout' && hasActiveSession ? '▶' : icon}</i><span>{id === 'workout' && hasActiveSession ? 'Resume session' : linkLabel}</span>{id === "coach" && coachActive && <span className="coach-dot"/>}</button>)}</nav><footer>{footerContent}{readOnly ? <label className="switch"><input type="checkbox" checked={dark} onChange={event => setDark(event.target.checked)}/><span />Dark mode</label> : <button type="button" className={`side-link settings-link ${page === 'settings' ? 'active' : ''}`} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => setPage('settings')}><GearIcon/><span>Settings</span></button>}<button className="sign-out" type="button" onClick={readOnly ? exitDemo : requestSignOut}>{readOnly ? 'Exit demo' : 'Sign out'}</button></footer></aside>;
 }

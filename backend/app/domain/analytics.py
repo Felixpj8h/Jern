@@ -11,12 +11,50 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import BodyweightEntry, Exercise, Workout, WorkoutExercise
-from .muscles import GROUPS, INDIVIDUAL_MUSCLES, TERTIARY_MUSCLES, WGER_GROUP_REGIONS, canonical_muscle, dashboard_muscles, group_for, stored_secondary_muscles
+from .muscles import ARTWORK_OVERRIDES, GROUPS, INDIVIDUAL_MUSCLES, TERTIARY_MUSCLES, WGER_GROUP_REGIONS, canonical_muscle, dashboard_muscles, exercise_muscle, group_for, stored_secondary_muscles
 from .workouts import tracks_completion, training_sets
 
 
 # Wger's muscle artwork for the heat map, fetched on first use and kept while the process runs.
 WGER_MUSCLES: list[dict] | None = None
+
+
+def muscle_artwork(allow_remote: bool, muscle_catalogue: Optional[list[dict]] = None) -> list[dict]:
+    """Wger's muscle catalogue: the given one, or the cached live one, fetched on first use."""
+    global WGER_MUSCLES
+    if muscle_catalogue is not None:
+        return muscle_catalogue
+    if not WGER_MUSCLES and allow_remote:
+        try:
+            with httpx.Client(timeout=10) as client:
+                response = client.get("https://wger.de/api/v2/muscle/", params={"limit": 100})
+                response.raise_for_status()
+                payload = response.json()
+                catalogue = payload.get("results", payload) if isinstance(payload, dict) else payload
+                if not isinstance(catalogue, list) or not catalogue:
+                    raise ValueError("Empty muscle artwork catalogue")
+                WGER_MUSCLES = catalogue
+        except (httpx.HTTPError, ValueError):
+            # Do not turn a transient upstream failure into a permanently empty
+            # heatmap. Keep the cache retryable and let the UI offer Retry.
+            raise HTTPException(503, "Muscle heatmap artwork is temporarily unavailable. Please retry.")
+    return WGER_MUSCLES or []
+
+
+def artwork_name(muscle: dict) -> str:
+    return muscle.get("name_en") or muscle.get("name") or ""
+
+
+def artwork_image(muscle: dict, role: str) -> Optional[str]:
+    """Wger draws primary muscles with the main layer and everything else with the subtler secondary layer.
+
+    Jern's own artwork replaces a muscle wger draws incompletely; the page recolors either layer.
+    """
+    override = ARTWORK_OVERRIDES.get(canonical_muscle(artwork_name(muscle)))
+    if override:
+        return override
+    image = muscle.get("image_url_main") if role == "primary" else muscle.get("image_url_secondary")
+    return f"https://wger.de{image}" if image and image.startswith("/") else image
 
 
 def bodyweight_series(db: Session) -> list[dict]:
@@ -111,7 +149,6 @@ def training_body_map(db: Session, *, allow_remote: bool, selected_week: Optiona
     `period` applies to the current week only: 'auto' shows the last seven days when the week has no
     completed workouts, 'week' always shows the week, and 'last_seven_days' always shows the last seven days.
     """
-    global WGER_MUSCLES
     today = local_today or date.today()
     week_start, current_week, days = _week_window(today, selected_week, through_today)
     week_end = week_start + timedelta(days=days)
@@ -164,23 +201,9 @@ def training_body_map(db: Session, *, allow_remote: bool, selected_week: Optiona
                 for muscle in targets:
                     if muscle != primary and muscle not in secondary:
                         involvement["tertiary"][muscle.casefold()] += activation * 0.20 / len(targets)
-    if muscle_catalogue is None and not WGER_MUSCLES and allow_remote:
-        try:
-            with httpx.Client(timeout=10) as client:
-                response = client.get("https://wger.de/api/v2/muscle/", params={"limit": 100})
-                response.raise_for_status()
-                payload = response.json()
-                catalogue = payload.get("results", payload) if isinstance(payload, dict) else payload
-                if not isinstance(catalogue, list) or not catalogue:
-                    raise ValueError("Empty muscle artwork catalogue")
-                WGER_MUSCLES = catalogue
-        except (httpx.HTTPError, ValueError):
-            # Do not turn a transient upstream failure into a permanently empty
-            # heatmap. Keep the cache retryable and let the UI offer Retry.
-            raise HTTPException(503, "Muscle heatmap artwork is temporarily unavailable. Please retry.")
     muscles = []
-    for muscle in (muscle_catalogue if muscle_catalogue is not None else WGER_MUSCLES) or []:
-        name = muscle.get("name_en") or muscle.get("name")
+    for muscle in muscle_artwork(allow_remote, muscle_catalogue):
+        name = artwork_name(muscle)
         canonical_name = canonical_muscle(name)
         key = canonical_name.casefold()
         primary = involvement["primary"].get(key, 0)
@@ -194,9 +217,7 @@ def training_body_map(db: Session, *, allow_remote: bool, selected_week: Optiona
         role = "primary" if primary else "secondary" if secondary else "tertiary"
         # Wger provides distinct primary and secondary layer artwork. Inferred
         # tertiary areas deliberately use the subtler secondary artwork.
-        image = muscle.get("image_url_main") if role == "primary" else muscle.get("image_url_secondary")
-        if image and image.startswith("/"):
-            image = f"https://wger.de{image}"
+        image = artwork_image(muscle, role)
         if volume and image:
             muscles.append({"id": muscle.get("id"), "name": name, "volume": volume, "is_front": muscle.get("is_front", True), "image_url": image, "role": role, "is_primary": role == "primary"})
     peak = max((muscle["volume"] for muscle in muscles), default=0)
@@ -206,3 +227,31 @@ def training_body_map(db: Session, *, allow_remote: bool, selected_week: Optiona
         "test_mode": test_mode,
         "showing_last_seven_days": showing_last_seven_days,
     }
+
+
+def exercise_body_map(*, name: str, primary: Optional[str], secondary: list[str], group: Optional[str], allow_remote: bool, muscle_catalogue: Optional[list[dict]] = None):
+    """One exercise's primary and secondary muscles, named for a legend and matched to the heat map's artwork.
+
+    A muscle listed as both primary and secondary counts as primary. When the primary muscle is
+    missing, the exercise's muscle group stands in for it, as on the heat map.
+    """
+    catalogue = muscle_artwork(allow_remote, muscle_catalogue)
+    artwork = {canonical_muscle(artwork_name(muscle)): muscle for muscle in catalogue}
+    stored_primary = canonical_muscle(primary)
+    sources = [("primary", primary if stored_primary and stored_primary.casefold() != "unmapped" else group)]
+    sources += [("secondary", muscle) for muscle in stored_secondary_muscles("|".join(secondary))]
+    names: dict[str, list[str]] = {"primary": [], "secondary": []}
+    # One layer per named muscle, so a legend entry can point at its own layer. Two names can share
+    # artwork (front and side delts); a name without artwork (rear delts) is listed but not drawn.
+    layers = []
+    for role, label in sources:
+        resolved = exercise_muscle(label, name, set(artwork))
+        if resolved is None or any(resolved[0] in listed for listed in names.values()):
+            continue
+        legend, artwork_key = resolved
+        names[role].append(legend)
+        muscle = artwork.get(artwork_key) if artwork_key else None
+        image = artwork_image(muscle, role) if muscle else None
+        if muscle and image:
+            layers.append({"id": muscle.get("id"), "name": legend, "is_front": muscle.get("is_front", True), "image_url": image, "role": role})
+    return {"primary": names["primary"], "secondary": names["secondary"], "muscles": layers}

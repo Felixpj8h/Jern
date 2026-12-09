@@ -5,6 +5,7 @@ import { MobileNavigation } from '../../app/MobileNavigation';
 import type { Page } from '../../app/types';
 import { Dashboard } from '../dashboard/Dashboard';
 import { History } from '../history/History';
+import { ExerciseStats } from '../stats/ExerciseStats';
 import { Routines } from '../routines/Routines';
 import { Calendar } from '../calendar/Calendar';
 import { WorkoutDetails } from '../calendar/WorkoutDetails';
@@ -31,6 +32,8 @@ export function DemoApp({ exit }: { exit: () => void }) {
   const [dash, setDash] = useState<Dash | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [overviewHistory, setOverviewHistory] = useState<Workout[]>([]);
+  // Stats use the 100 most recent workouts, the same window as the demo's exercise progress.
+  const [statsHistory, setStatsHistory] = useState<Workout[] | null>(null);
   const [history, setHistory] = useState<Workout[]>([]);
   const [historyPage, setHistoryPage] = useState<HistoryPage | null>(null);
   const [historyFilters, setHistoryFilters] = useState({ q: '', month: 'all' });
@@ -81,7 +84,7 @@ export function DemoApp({ exit }: { exit: () => void }) {
     historyRequest.current += 1;
     setHistoryBusy(false);
     setHistoryFilters({ q: "", month: "all" });
-    setLoading(true); setError(''); setWorkout(undefined);
+    setLoading(true); setError(''); setWorkout(undefined); setStatsHistory(null);
     void Promise.all([
       demoApi<Dash>('/dashboard', { signal: controller.signal }),
       demoApi<Folder[]>('/folders', { signal: controller.signal }),
@@ -98,6 +101,15 @@ export function DemoApp({ exit }: { exit: () => void }) {
     return () => { controller.abort(); historyRequest.current += 1; };
   }, [retry]);
 
+  useEffect(() => {
+    if (page !== 'stats' || loading || statsHistory) return;
+    const controller = new AbortController();
+    demoApi<HistoryPage>('/workouts?limit=100', { signal: controller.signal })
+      .then(result => setStatsHistory(result.items))
+      .catch(failure => { if (!controller.signal.aborted) setError((failure as Error).message); });
+    return () => controller.abort();
+  }, [page, loading, statsHistory]);
+
   const navigate = (next: Page) => { if (next === 'workout' || next === 'coach' || next === 'settings') return; setWorkout(undefined); setPage(next); };
   return <div className={`app demo-app ${dark ? 'dark' : ''}`}>
     <Sidebar readOnly page={page} setPage={navigate} dark={dark} setDark={setDark} user={profile} exitDemo={exit} footerContent={<div className="demo-tools"><p>Exercise progress covers the most recent 100 completed workouts.</p><button type="button" onClick={() => { void refresh(); }}>Refresh demo</button></div>}/>
@@ -106,6 +118,7 @@ export function DemoApp({ exit }: { exit: () => void }) {
         {page === 'dashboard' && <Dashboard readOnly dash={dash} history={overviewHistory} historyLoaded calendar={months[currentMonth]} firstName="Felix" log={() => undefined} saveWeight={refuseWrite} openCalendar={() => navigate('calendar')} targetPage={dashboardPage} onPageChange={setDashboardPage}/>}
         {page === 'routines' && <Routines readOnly folders={folders} refresh={refresh} start={() => undefined} note={() => undefined}/>}
         {page === 'calendar' && <Calendar readOnly folders={folders} history={overviewHistory} months={months} loadMonth={loadMonth} onWorkoutSaved={refuseWrite} start={refuseWrite} repeatWorkout={refuseWrite}/>}
+        {page === 'stats' && <ExerciseStats readOnly history={statsHistory ?? []} historyLoaded={statsHistory !== null}/>}
         {page === 'history' && <History readOnly data={history} pagination={{ q: historyFilters.q, month: historyFilters.month, months: historyPage?.months ?? [], total: historyPage?.total_sessions ?? 0, volume: historyPage?.total_volume ?? 0, busy: historyBusy, more: Boolean(historyPage?.next_cursor), filter: (q, month) => { void fetchHistory(q, month); }, loadMore: () => { void fetchHistory(historyFilters.q, historyFilters.month, historyPage?.next_cursor); } }} edit={() => undefined} refresh={refresh} repeat={refuseWrite} note={() => undefined}/>}
       </>}
     </main>

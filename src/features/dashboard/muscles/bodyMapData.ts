@@ -22,11 +22,9 @@ function decode(src: string): Promise<void> {
     return typeof image.decode === 'function' ? image.decode().catch(() => undefined) : Promise.resolve();
 }
 
-/** Body outlines and every trained muscle's overlay, decoded before the map is shown so they appear together. */
-const decodeImages = (result: BodyMapResult) => Promise.all([
-    decode('/body-front.svg'), decode('/body-back.svg'),
-    ...result.muscles.filter(muscle => muscle.volume > 0).map(muscle => decode(muscle.image_url)),
-]);
+/** Body outlines and the given muscle overlays, decoded before a map is shown so they appear together. */
+export const decodeBodyImages = (overlays: string[]) => Promise.all([decode('/body-front.svg'), decode('/body-back.svg'), ...overlays.map(decode)]);
+const decodeImages = (result: BodyMapResult) => decodeBodyImages(result.muscles.filter(muscle => muscle.volume > 0).map(muscle => muscle.image_url));
 
 /** The last loaded map for this view, if any, to show straight away while a newer one loads. */
 export function cachedBodyMap(key: string) {

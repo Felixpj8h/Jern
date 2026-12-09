@@ -219,3 +219,30 @@ def test_heatmap_artwork_fetch_can_recover_without_restarting_backend(monkeypatc
     assert second.status_code == 200
     assert second.json()['muscles'][0]['volume'] == 400
     assert len(attempts) == 2
+
+
+def test_exercise_body_map_names_and_highlights_primary_and_secondary_muscles(monkeypatch):
+    monkeypatch.setattr(analytics, 'WGER_MUSCLES', [
+        {'id': 4, 'name': 'Pectoralis major', 'name_en': 'Chest', 'is_front': True, 'image_url_main': '/chest-main.svg', 'image_url_secondary': '/chest-secondary.svg'},
+        {'id': 2, 'name': 'Anterior deltoid', 'name_en': 'Shoulders', 'is_front': True, 'image_url_main': '/delt-main.svg', 'image_url_secondary': '/delt-secondary.svg'},
+        {'id': 5, 'name': 'Triceps brachii', 'name_en': 'Triceps', 'is_front': False, 'image_url_main': '/tri-main.svg', 'image_url_secondary': '/tri-secondary.svg'},
+        {'id': 11, 'name': 'Biceps femoris', 'name_en': 'Hamstrings', 'is_front': False, 'image_url_main': '/ham-main.svg', 'image_url_secondary': '/ham-secondary.svg'},
+    ])
+    url = '/api/v1/dashboard/exercise-body-map'
+    bench = client.get(url, params={'name': 'Bench Press', 'primary': 'Primary: Chest · Secondary: Shoulders, Triceps', 'secondary': ['Shoulders', 'Triceps', 'Chest'], 'group': 'Chest'}).json()
+    assert bench['primary'] == ['Chest']
+    assert bench['secondary'] == ['Front delts', 'Triceps']
+    assert [(m['id'], m['role'], m['is_front'], m['image_url']) for m in bench['muscles']] == [
+        (4, 'primary', True, 'https://wger.de/chest-main.svg'),
+        (2, 'secondary', True, 'https://wger.de/delt-secondary.svg'),
+        (5, 'secondary', False, 'https://wger.de/tri-secondary.svg'),
+    ]
+    # A broad group is narrowed by the exercise name, as on the dashboard.
+    deadlift = client.get(url, params={'name': 'Romanian deadlift', 'primary': 'Primary: Unmapped', 'group': 'Legs'}).json()
+    assert deadlift['primary'] == ['Hamstrings'] and [m['id'] for m in deadlift['muscles']] == [11]
+    # Wger draws only a strip of the hamstrings, so Jern's own artwork stands in for it.
+    assert deadlift['muscles'][0]['image_url'] == '/muscles/hamstrings.svg'
+    # Muscles without artwork are named but not drawn; an unmapped exercise has neither.
+    rear = client.get(url, params={'name': 'Rear delt fly', 'primary': 'Shoulders'}).json()
+    assert rear == {'primary': ['Rear delts'], 'secondary': [], 'muscles': []}
+    assert client.get(url, params={'name': 'Plank', 'primary': 'Unmapped'}).json() == {'primary': [], 'secondary': [], 'muscles': []}

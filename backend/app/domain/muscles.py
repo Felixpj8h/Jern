@@ -126,6 +126,36 @@ def dashboard_muscle(muscle: Optional[str], exercise_name: str = "") -> Optional
     return None
 
 
+# Wger artwork for each dashboard muscle. Rear delts, rhomboids, spinal erectors, forearms and
+# adductors have no artwork of their own, so an exercise's map names them in its legend only.
+MUSCLE_ARTWORK = {
+    "Pectoralis major": "Chest", "Lats": "Lats", "Traps": "Trapezius", "Front delts": "Shoulders", "Side delts": "Shoulders",
+    "Biceps": "Biceps", "Triceps": "Triceps", "Quads": "Quads", "Hamstrings": "Hamstrings", "Glutes": "Glutes",
+    "Calves": "Calves", "Abs": "Abs", "Obliques": "Obliquus externus abdominis",
+}
+MUSCLE_LABELS = {"Pectoralis major": "Chest", "Obliquus externus abdominis": "Obliques", "Trapezius": "Traps"}
+# Jern's own artwork (served by the web app) where wger's is incomplete: wger draws the
+# hamstrings as a thin strip of biceps femoris on each thigh.
+ARTWORK_OVERRIDES = {"Hamstrings": "/muscles/hamstrings.svg"}
+
+
+def exercise_muscle(label: Optional[str], exercise_name: str, artwork_names: set[str]) -> Optional[tuple[str, Optional[str]]]:
+    """A stored muscle label as (legend name, artwork name), or None when it names no muscle.
+
+    Specific labels keep their own artwork. Broad groups and "Shoulders" are narrowed by the
+    exercise name, as on the dashboard, so a bench press lists "Front delts" rather than "Shoulders".
+    """
+    muscle = canonical_muscle(label)
+    if not muscle or muscle.casefold() == "unmapped":
+        return None
+    if muscle not in GROUPS and muscle in artwork_names:
+        return MUSCLE_LABELS.get(muscle, muscle), muscle
+    specific = dashboard_muscle(muscle, exercise_name)
+    if specific is None:
+        return MUSCLE_LABELS.get(muscle, muscle), None
+    return MUSCLE_LABELS.get(specific, specific), MUSCLE_ARTWORK.get(specific)
+
+
 def dashboard_muscles(exercise: WorkoutExercise) -> list[str]:
     muscles = [dashboard_muscle(exercise.primary_muscle, exercise.name)]
     muscles.extend(dashboard_muscle(item, exercise.name) for item in stored_secondary_muscles(exercise.secondary_muscles))

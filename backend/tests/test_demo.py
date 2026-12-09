@@ -72,7 +72,7 @@ def public_demo(tmp_path, monkeypatch):
 
 
 def routes(ids):
-    return ["/dashboard", "/dashboard/body-map", "/folders", f"/routines/{ids[OWNER]['routine']}",
+    return ["/dashboard", "/dashboard/body-map", "/dashboard/exercise-body-map?name=Public%20bench&primary=Chest", "/folders", f"/routines/{ids[OWNER]['routine']}",
         "/workouts", f"/workouts/{ids[OWNER]['workout']}", "/calendar/plan",
         f"/calendar?year={date.today().year}&month={date.today().month}",
         f"/exercises/{ids['exercise']}/progress", f"/workouts/{ids[OWNER]['workout']}/exercise-progress"]
@@ -250,6 +250,7 @@ def test_disabled_or_missing_configuration_fails_closed(public_demo, monkeypatch
     client, _engine, _ids = public_demo
     monkeypatch.setenv("DEMO_ENABLED", "false")
     assert client.get("/api/v1/demo/workouts").status_code == 404
+    assert client.get("/api/v1/demo/dashboard/exercise-body-map?primary=Chest").status_code == 404
     monkeypatch.setenv("DEMO_ENABLED", "true")
     monkeypatch.delenv("DEMO_OWNER_EMAIL")
     assert client.get("/api/v1/demo/workouts").status_code == 404
@@ -366,6 +367,10 @@ def test_bundled_body_map_only_exposes_trusted_https_images(public_demo, monkeyp
     response = client.get("/api/v1/demo/dashboard/body-map")
     assert response.status_code == 200
     assert [item["id"] for item in response.json()["muscles"]] == [1]
+    # Jern's own hamstring artwork is served by the web app and passes the filter.
+    monkeypatch.setattr(demo, "BUNDLED_MUSCLES", [{"id": 11, "name_en": "Hamstrings", "is_front": False, "image_url_main": "https://untrusted.example/ham.svg"}])
+    hamstrings = client.get("/api/v1/demo/dashboard/exercise-body-map?name=Romanian%20deadlift&primary=Hamstrings").json()
+    assert [item["image_url"] for item in hamstrings["muscles"]] == ["/muscles/hamstrings.svg"]
 
 
 def test_demo_heatmap_exposes_the_rolling_period_for_the_public_account(public_demo, monkeypatch):

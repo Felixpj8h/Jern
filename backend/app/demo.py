@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session, with_loader_criteria, selectinload
 from . import database, models
 from .api.dependencies import request_today
 from .api.progress import exercise_progress, workout_exercise_progress
-from .domain.analytics import training_body_map, training_dashboard
+from .domain.analytics import exercise_body_map, training_body_map, training_dashboard
 from .domain.calendar import completed_calendar_workouts
-from .domain.muscles import canonical_muscle, exercise_display_name, stored_secondary_muscles
+from .domain.muscles import ARTWORK_OVERRIDES, canonical_muscle, exercise_display_name, stored_secondary_muscles
 from .domain.workouts import tracks_completion
 from .serializers import exercise_out
 
@@ -73,9 +73,19 @@ def readonly_engine():
     return _engine
 
 
-def demo_db():
+def trusted_artwork(url: str) -> bool:
+    """Muscle artwork the public demo may show: wger's over HTTPS, or Jern's own."""
+    parts = urlsplit(url)
+    return (parts.scheme == "https" and parts.netloc == "wger.de") or url in ARTWORK_OVERRIDES.values()
+
+
+def require_demo():
     if not demo_enabled():
         raise HTTPException(404, "Demo unavailable.")
+
+
+def demo_db():
+    require_demo()
     owner = os.environ["DEMO_OWNER_EMAIL"].strip().lower()
     with ReadOnlySession(bind=readonly_engine(), autoflush=False, info={"owner_email": owner, "history_limit": 100}) as db:
         yield db
@@ -253,6 +263,20 @@ class BodyMap(PublicModel):
     showing_last_seven_days: bool
 
 
+class ExerciseMuscle(PublicModel):
+    id: int
+    name: str
+    is_front: bool
+    image_url: str
+    role: Literal["primary", "secondary"]
+
+
+class ExerciseBodyMap(PublicModel):
+    primary: list[str]
+    secondary: list[str]
+    muscles: list[ExerciseMuscle]
+
+
 class ProgressSession(PublicModel):
     workout_id: int
     performed_on: date
@@ -373,9 +397,16 @@ def body_map(selected_week: date | None = None, through_today: bool = False, per
     data = training_body_map(db, allow_remote=False, selected_week=selected_week, through_today=through_today, muscle_catalogue=BUNDLED_MUSCLES, period=period, local_today=today)
     return BodyMap(
         muscles=[BodyMuscle(**v) for v in data["muscles"]
-            if urlsplit(v["image_url"]).scheme == "https" and urlsplit(v["image_url"]).netloc == "wger.de"],
+            if trusted_artwork(v["image_url"])],
         showing_last_seven_days=data["showing_last_seven_days"],
     )
+
+
+@router.get("/dashboard/exercise-body-map", response_model=ExerciseBodyMap, dependencies=[Depends(require_demo)])
+def exercise_map(name: str = Query("", max_length=180), primary: str | None = Query(None, max_length=200), secondary: list[str] = Query([], max_length=12), group: str | None = Query(None, max_length=40)):
+    data = exercise_body_map(name=name, primary=primary, secondary=secondary, group=group, allow_remote=False, muscle_catalogue=BUNDLED_MUSCLES)
+    return ExerciseBodyMap(primary=data["primary"], secondary=data["secondary"],
+        muscles=[ExerciseMuscle(**v) for v in data["muscles"] if trusted_artwork(v["image_url"])])
 
 
 def public_plan(item):

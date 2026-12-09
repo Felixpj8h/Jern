@@ -14,9 +14,10 @@ src/
       muscles/         Muscle heatmap, sets radar, and chart preference
       overview/        Greeting and summary tiles
       week/            Period selector, date helpers, and week data
-    exercises/         Exercise types and muscle-label helpers
+    exercises/         Exercise types, muscle-label helpers, and exercise history grouping
     history/           Session history and analysis, styles, and tests
     routines/          Routine folders, workout day editor, rest fields, and styles
+    stats/             Exercise stats page, progress chart, muscle map, and stats rules
     workout/           Workout logger, active-session helpers, types, and styles
   shared/
     api/               Authenticated tracker API and backend write tracking

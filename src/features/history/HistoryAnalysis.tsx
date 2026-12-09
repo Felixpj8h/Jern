@@ -1,17 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { tracksCompletion, workingSets } from '../workout/loggedSets';
-
-type LoggedWorkout = {
-  id?: number;
-  performed_on: string;
-  tracks_set_completion?: boolean;
-  exercises: {
-    exercise_id?: number | null;
-    cached_exercise_id?: number | null;
-    name: string;
-    sets?: { weight: number; reps: number; completed?: boolean; is_warmup?: boolean }[];
-  }[];
-};
+import { exerciseRecords, setVolume, type LoggedWorkout } from '../exercises/exerciseHistory';
+import { niceStep } from '../../shared/lib/chartScale';
 
 type Series = { key: string; name: string; color: string; points: { id: string; date: string; value: number }[] };
 type Range = '1M' | '3M' | '6M' | '1Y' | 'All';
@@ -20,18 +9,7 @@ const rangeDays: Record<Range, number> = { '1M': 31, '3M': 92, '6M': 183, '1Y': 
 const dayTime = (date: string) => new Date(`${date}T12:00:00`).getTime();
 const shortDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const longDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-const normalizedName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
-const pushdownName = 'Tricep pushdown';
-const pushdownKey = 'alias:tricep pushdown';
-const isPushdown = (name: string) => /^triceps? pushdowns?(?: on cable)?$/.test(normalizedName(name));
-const linkedId = (exercise: LoggedWorkout['exercises'][number]) => exercise.exercise_id ?? exercise.cached_exercise_id;
 const formatVolume = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} kg`;
-
-function niceStep(value: number) {
-  const magnitude = 10 ** Math.floor(Math.log10(value || 1));
-  const normalized = value / magnitude;
-  return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 4 ? 4 : normalized <= 5 ? 5 : 10) * magnitude;
-}
 
 export function HistoryAnalysis({ completed }: { completed: LoggedWorkout[] }) {
   const [range, setRange] = useState<Range>('All');
@@ -41,55 +19,10 @@ export function HistoryAnalysis({ completed }: { completed: LoggedWorkout[] }) {
   const [hovered, setHovered] = useState<{ date: string; id: string; key: string; value: number } | null>(null);
   const initialized = useRef(false);
   const ordered = [...completed].sort((a, b) => a.performed_on.localeCompare(b.performed_on) || (a.id ?? 0) - (b.id ?? 0));
-  // Resolve legacy names against all loaded history, before applying date filters.
-  // Multiple known IDs with one name are intentionally kept separate.
-  const idsByName = new Map<string, Set<number>>();
-  const pushdownIds = new Set<number>();
-  for (const workout of ordered) for (const exercise of workout.exercises) {
-    const id = linkedId(exercise);
-    if (id == null) continue;
-    if (isPushdown(exercise.name)) pushdownIds.add(id);
-    const name = normalizedName(exercise.name);
-    const ids = idsByName.get(name) ?? new Set<number>();
-    ids.add(id); idsByName.set(name, ids);
-  }
-  const exerciseKey = (exercise: LoggedWorkout['exercises'][number]) => {
-    const name = normalizedName(exercise.name);
-    const candidates = idsByName.get(name);
-    const id = linkedId(exercise) ?? (candidates?.size === 1 ? [...candidates][0] : undefined);
-    if (isPushdown(name) || (id != null && pushdownIds.has(id))) return pushdownKey;
-    return id == null ? 'legacy:' + name : 'id:' + id;
-  };
-  const loggedExercises = new Map<string, { name: string; points: Series['points'] }>();
-  ordered.forEach((workout, index) => {
-    const checkedOnly = tracksCompletion(workout);
-    const volumes = new Map<string, { name: string; value: number }>();
-    for (const exercise of workout.exercises) {
-      // Older sessions can have logged weights but no checked sets because the
-      // completion flag defaulted to false. Keep those weighted sets.
-      const sets = workingSets(exercise.sets, checkedOnly).filter(set => set.reps > 0 && (set.completed !== false || set.weight > 0));
-      if (sets.length === 0) continue;
-      const key = exerciseKey(exercise);
-      const value = sets.reduce((total, set) => total + set.weight * set.reps, 0);
-      volumes.set(key, { name: key === pushdownKey ? pushdownName : exercise.name, value: (volumes.get(key)?.value ?? 0) + value });
-    }
-    for (const [key, { name, value }] of volumes) {
-      const points = loggedExercises.get(key)?.points ?? [];
-      points.push({ id: workout.id == null ? `index:${index}` : String(workout.id), date: workout.performed_on, value });
-      loggedExercises.set(key, { name, points });
-    }
-  });
-  const keysByName = new Map<string, Set<string>>();
-  for (const [key, item] of loggedExercises) {
-    const name = normalizedName(item.name);
-    const keys = keysByName.get(name) ?? new Set<string>();
-    keys.add(key); keysByName.set(name, keys);
-  }
-  for (const [key, item] of loggedExercises) {
-    if ((keysByName.get(normalizedName(item.name))?.size ?? 0) > 1) {
-      item.name = item.name.trim() + (key.startsWith('legacy:') ? ' (Unlinked history)' : ' (Record ' + key.slice(3) + ')');
-    }
-  }
+  // Legacy names resolve against all loaded history, before date filters apply.
+  const loggedExercises = new Map<string, { name: string; points: Series['points'] }>(exerciseRecords(completed).map(record => [
+    record.key, { name: record.name, points: record.sessions.map(session => ({ id: session.id, date: session.date, value: setVolume(session.sets) })) },
+  ]));
   const options = [...loggedExercises].map(([key, item]) => ({ key, name: item.name, count: item.points.length })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   useEffect(() => {
     if (!initialized.current && options.length) {
