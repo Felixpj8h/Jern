@@ -2,6 +2,7 @@
 
 ## 9 December 2026
 
+- Align the Stats icon beside its label in the mobile More menu. This fix is local.
 - Hold a planned workout in the mobile calendar for a moment before dragging it to prevent accidental moves. This fix is local.
 - Add **Stats** (sidebar between History and Health; More menu on phones): per-exercise progress from completed workouts. Pick an exercise (most recent first, searchable; a bottom-sheet picker on phones) and a 1M / 3M / 6M / 1Y / All period (All by default) to see the best estimated 1RM with its change over the period, the best set, sessions, a 1RM / Volume chart with one point per session, a recent-sessions table, and the muscles worked. Phones switch between Muscles and Recent sessions below the chart. This change is local and has not been deployed.
 - Stats rules: warm-ups and unchecked sets are left out, as in History → Analysis. Estimated 1RM uses Epley, like exercise progress. The best set has the highest estimated 1RM, then the heavier weight. Volume is weight × reps. Exercises only logged at 0 kg show reps instead, and 1RM is marked unavailable rather than zero. Loads are in kg, as everywhere in Jern.
