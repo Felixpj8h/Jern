@@ -41,18 +41,18 @@ const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).pare
 const legend = (role: 'Primary' | 'Secondary') => within(screen.getByText(role, { selector: '.stats-muscle-legend dt' }).parentElement!).getAllByRole('button').map(chip => chip.textContent);
 
 describe('Exercise stats page', () => {
-    it('opens on the most recent exercise with its 3-month stats, sessions and muscles', async () => {
+    it('opens on the most recent exercise with its all-time stats, sessions and muscles', async () => {
         const fetchMock = mockApi();
         render(<ExerciseStats history={history} historyLoaded />);
         expect(screen.getByRole('heading', { level: 2, name: 'Bench Press' })).toBeTruthy();
-        expect(within(screen.getByRole('group', { name: 'Stats period' })).getByRole('button', { name: '3M' }).getAttribute('aria-pressed')).toBe('true');
+        expect(within(screen.getByRole('group', { name: 'Stats period' })).getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
         expect(tile('Est. 1RM').textContent).toContain('96 kg');
         expect(tile('Est. 1RM').textContent).toContain('+6 kg');
         expect(tile('Best set').textContent).toContain('80 kg × 6');
         expect(tile('Sessions').textContent).toContain('2');
         const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1).map(row => row.textContent);
         expect(rows).toEqual([`${formatDate('2026-12-09')}80 kg × 62945 kg`, `${formatDate('2026-11-25')}75 kg × 62900 kg`]);
-        expect(screen.getByRole('figure', { name: 'Est. 1RM by session, last 3 months' })).toBeTruthy();
+        expect(screen.getByRole('figure', { name: 'Est. 1RM by session, all time' })).toBeTruthy();
         expect(screen.getByRole('button', { name: `${formatDate('2026-12-09')}: 96 kg` })).toBeTruthy();
         expect(await screen.findByRole('button', { name: 'Chest' })).toBeTruthy();
         expect(legend('Primary')).toEqual(['Chest']);
@@ -71,15 +71,16 @@ describe('Exercise stats page', () => {
         fireEvent.click(within(screen.getByRole('complementary', { name: 'Exercises' })).getByRole('button', { name: 'Back squat' }));
         expect(screen.getByRole('heading', { level: 2, name: 'Back squat' })).toBeTruthy();
         expect(tile('Best set').textContent).toContain('120 kg × 5');
-        expect(tile('Sessions').textContent).toContain('1');
+        expect(tile('Sessions').textContent).toContain('2');
         expect(await screen.findByRole('button', { name: 'Quads' })).toBeTruthy();
         expect(legend('Secondary')).toEqual(['Adductors (not drawn on the map)']);
 
-        fireEvent.click(screen.getByRole('button', { name: 'All' }));
-        expect(tile('Sessions').textContent).toContain('2');
         fireEvent.click(screen.getByRole('button', { name: 'Volume' }));
         expect(screen.getByRole('button', { name: `${formatDate('2026-07-01')}: 500 kg` })).toBeTruthy();
         expect(screen.getByRole('button', { name: `${formatDate('2026-12-09')}: 600 kg` })).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: '3M' }));
+        expect(tile('Sessions').textContent).toContain('1');
+        expect(screen.queryByRole('button', { name: `${formatDate('2026-07-01')}: 500 kg` })).toBeNull();
     });
 
     it('spotlights a muscle picked in the legend', async () => {

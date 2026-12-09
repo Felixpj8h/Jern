@@ -24,7 +24,7 @@ const METRICS: Record<ExerciseSummary['mode'], [Metric, Metric]> = {
 /** Per-exercise progress from completed workouts: headline stats, a progress chart, recent sessions and the muscles worked. */
 export function ExerciseStats({ history, historyLoaded, readOnly = false }: { history: Workout[]; historyLoaded: boolean; readOnly?: boolean }) {
     const exercises = useMemo(() => summarizeExercises(history), [history]);
-    const [period, setPeriod] = useState<StatsPeriod>('3M');
+    const [period, setPeriod] = useState<StatsPeriod>('All');
     const [selectedKey, setSelectedKey] = useState<string>();
     const [metric, setMetric] = useState<0 | 1>(0);
     const [mobileView, setMobileView] = useState<'muscles' | 'sessions'>('muscles');

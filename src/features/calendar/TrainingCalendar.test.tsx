@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TrainingCalendar } from './TrainingCalendar';
 import { api } from '../../shared/api/client';
 vi.mock('../../shared/api/client', () => ({ api: vi.fn() }));
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); Reflect.deleteProperty(document, 'elementFromPoint'); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.resetAllMocks(); Reflect.deleteProperty(document, 'elementFromPoint'); });
 const key = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 function setup(readOnly = false, status: 'upcoming' | 'missed' | 'completed' = 'upcoming') {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -19,16 +19,30 @@ function setup(readOnly = false, status: 'upcoming' | 'missed' | 'completed' = '
 }
 
 const pointer = (pointerType = 'mouse') => ({ isPrimary: true, button: 0, pointerType, pointerId: 1 });
-function dragOver(event: HTMLElement, target: Element | null, pointerType = 'mouse') {
+function pressWorkout(event: HTMLElement, target: Element | null, pointerType = 'mouse') {
     Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: vi.fn(() => target) });
     fireEvent.pointerDown(event, { ...pointer(pointerType), clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(event, { ...pointer(pointerType), clientX: 30, clientY: 30 });
+}
+function dragOver(event: HTMLElement, target: Element | null) {
+    pressWorkout(event, target);
+    fireEvent.pointerMove(event, { ...pointer(), clientX: 30, clientY: 30 });
 }
 
 it.each(['mouse', 'touch'])('moves a workout using %s and refreshes the calendar and workout data', async pointerType => {
     vi.mocked(api).mockResolvedValue({ saved: true });
     const { event, target, capture, loadMonth, moved } = setup();
-    dragOver(event, target, pointerType);
+    if (pointerType === 'touch') vi.useFakeTimers();
+    pressWorkout(event, target, pointerType);
+    if (pointerType === 'touch') {
+        const source = event.closest('.training-day');
+        fireEvent.pointerMove(event, { ...pointer('touch'), clientX: 13, clientY: 14 });
+        act(() => vi.advanceTimersByTime(349));
+        expect(source?.classList.contains('drag-source')).toBe(false);
+        act(() => vi.advanceTimersByTime(1));
+        expect(source?.classList.contains('drag-source')).toBe(true);
+        vi.useRealTimers();
+    }
+    fireEvent.pointerMove(event, { ...pointer(pointerType), clientX: 30, clientY: 30 });
     expect(capture).toHaveBeenCalledWith(1);
     expect(target.classList.contains('drop-target')).toBe(true);
     fireEvent.pointerUp(event, { ...pointer(pointerType), clientX: 30, clientY: 30 });
@@ -39,11 +53,34 @@ it.each(['mouse', 'touch'])('moves a workout using %s and refreshes the calendar
     ]);
     expect(loadMonth).toHaveBeenCalledExactlyOnceWith(Number(key.slice(0, 4)), Number(key.slice(5)));
 });
-it('clears a cancelled drag without saving and still allows taps to select a workout', () => {
+it('ignores a swipe that starts before a planned workout is held', () => {
+    vi.useFakeTimers();
     const { event, target } = setup();
-    dragOver(event, target, 'touch');
+    fireEvent.click(target);
+    pressWorkout(event, target, 'touch');
+    fireEvent.pointerMove(event, { ...pointer('touch'), clientX: 30, clientY: 30 });
+    act(() => vi.advanceTimersByTime(350));
+    expect(event.closest('.training-day')?.classList.contains('drag-source')).toBe(false);
+    fireEvent.pointerMove(event, { ...pointer('touch'), clientX: 31, clientY: 31 });
+    expect(target.classList.contains('drop-target')).toBe(false);
+    fireEvent.pointerUp(event, { ...pointer('touch'), clientX: 31, clientY: 31 });
+    fireEvent.click(event, { detail: 1 });
+    expect(target.classList.contains('selected')).toBe(true);
+    expect(vi.mocked(api).mock.calls.some(([path]) => path === '/calendar/move')).toBe(false);
+});
+it.each([false, true])('clears cancelled touch gestures and preserves taps (held: %s)', held => {
+    vi.useFakeTimers();
+    const { event, target } = setup();
+    pressWorkout(event, target, 'touch');
+    if (held) {
+        act(() => vi.advanceTimersByTime(350));
+        fireEvent.pointerMove(event, { ...pointer('touch'), clientX: 30, clientY: 30 });
+        expect(target.classList.contains('drop-target')).toBe(true);
+    }
     fireEvent.pointerCancel(event, pointer('touch'));
     fireEvent.pointerUp(event, pointer('touch'));
+    act(() => vi.advanceTimersByTime(350));
+    expect(event.closest('.training-day')?.classList.contains('drag-source')).toBe(false);
     expect(target.classList.contains('drop-target')).toBe(false);
     expect(vi.mocked(api).mock.calls.some(([path]) => path === '/calendar/move')).toBe(false);
     fireEvent.click(target);
@@ -51,6 +88,8 @@ it('clears a cancelled drag without saving and still allows taps to select a wor
     fireEvent.pointerDown(event, pointer('touch'));
     fireEvent.pointerUp(event, pointer('touch'));
     expect(event.closest('.training-day')?.classList.contains('selected')).toBe(true);
+    act(() => vi.advanceTimersByTime(350));
+    expect(event.closest('.training-day')?.classList.contains('drag-source')).toBe(false);
 });
 it('does not move a workout when released on an occupied day', () => {
     const { event, target } = setup();
