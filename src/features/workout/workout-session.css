@@ -45,6 +45,16 @@
 .workout-session .session-last-copy>span{color:var(--muted);white-space:nowrap}
 .workout-session .session-previous b{font-weight:600;line-height:1.4;overflow-wrap:anywhere}
 .workout-session .session-previous>div{display:grid;gap:5px;padding:0 0 8px 26px;color:var(--muted);font-size:11px}
+.workout-session .session-view-progress{justify-self:start;min-height:44px;padding:0 8px 0 0;background:transparent;color:var(--accent-dark);font-size:13px;font-weight:650}
+.workout-session .session-weight-increment{display:grid;gap:7px;padding:10px 0 12px;border-bottom:1px solid var(--border)}
+.workout-session .session-weight-increment label{font-size:13px;font-weight:700}
+.workout-session .session-weight-increment>div{display:flex;flex-wrap:wrap;gap:6px}
+.workout-session .session-weight-increment :is(input,button){min-height:44px;padding:6px 10px;border:1px solid var(--border);border-radius:8px}
+.workout-session .session-weight-increment input{width:76px;min-width:0;background:var(--field,var(--bg));color:var(--text);font-size:16px}
+.workout-session .session-weight-increment button{background:transparent;color:var(--accent-dark);font-size:13px}
+.workout-session .session-weight-increment button[type=submit]{background:var(--accent-soft);font-weight:650}
+.workout-session .session-weight-increment small{color:var(--muted);font-size:12px}
+.workout-session .session-weight-increment small[role=alert]{color:var(--negative)}
 .workout-session :is(.session-set-labels,.session-set-row){display:grid;grid-template-columns:28px repeat(3,minmax(0,1fr)) 44px;align-items:center;gap:8px;text-align:center}
 .workout-session .session-set-labels{padding:14px 0 6px;font-size:11px;letter-spacing:.07em;font-weight:600;color:var(--muted)}
 .workout-session .session-set-row{margin:0;padding:8px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 65%,transparent);border-radius:0;font-size:16px;transition:background-color .15s ease}
@@ -60,6 +70,10 @@
 .workout-session .session-set-row>input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
 .workout-session .session-set-check{appearance:none;-webkit-appearance:none;display:grid;place-content:center;width:27px;height:27px;margin:0 auto;padding:0;border:1.5px solid var(--muted);border-radius:7px;cursor:pointer;background:transparent;accent-color:var(--accent)}
 .workout-session .session-set-completion{display:grid;place-items:center;width:44px;min-height:44px;cursor:pointer}
+.workout-session :is(.session-set-edit-done,.session-remove-set){display:grid;place-items:center;width:44px;min-height:44px;padding:0;border-radius:8px;background:transparent}
+.workout-session .session-set-edit-done{color:var(--accent-dark);font-size:12px;font-weight:750}
+.workout-session .session-remove-set{color:var(--negative);font-size:25px;line-height:1}
+.workout-session .session-set-edit-done:hover,.workout-session .session-remove-set:hover:enabled{background:var(--soft)}
 .workout-session .session-set-check:checked{background:var(--accent);border-color:var(--accent)}
 .workout-session .session-set-check:checked::after{content:'';display:block;width:10px;height:6px;border-left:2px solid var(--on-accent);border-bottom:2px solid var(--on-accent);transform:translateY(-1px) rotate(-45deg)}
 .workout-session .session-exercise-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0}
@@ -86,7 +100,7 @@
 .workout-session .session-search-results small{font-size:12px;color:var(--muted)}
 .workout-session .session-search-results>button.session-recent-substitute{background:var(--accent-soft);border-color:transparent}
 @media(max-width:760px){
-    main.workspace:has(.workout-session){padding:calc(var(--safe-area-top) + 18px) 16px var(--mobile-nav-height)!important;background:var(--bg-main,var(--surface))}
+    main.workspace:has(.workout-session:not([hidden])){padding:calc(var(--safe-area-top) + 18px) 16px var(--mobile-nav-height)!important;background:var(--bg-main,var(--surface))}
     .workout-session{padding-bottom:20px}
     .workout-session .session-title-row{gap:8px;flex-wrap:nowrap}
     .workout-session .session-title{font-size:clamp(22px,7vw,30px)}
@@ -96,7 +110,7 @@
     .workout-session .session-search-overlay{padding:0;align-items:flex-end}
     .workout-session .session-search-panel{width:100%;max-height:calc(100dvh - var(--safe-area-top) - 12px);padding:20px max(16px,var(--safe-area-right)) calc(20px + var(--safe-area-bottom)) max(16px,var(--safe-area-left));border-radius:16px 16px 0 0}
 
-    html[data-mobile-keyboard] main.workspace:has(> .workout-session):not(:has(.session-search-overlay)) {
+    html[data-mobile-keyboard] main.workspace:has(> .workout-session:not([hidden])):not(:has(.session-search-overlay)) {
         padding-bottom: max(var(--mobile-nav-height), calc(100dvh - var(--mobile-visible-height) + 12px)) !important;
     }
     html[data-mobile-keyboard] .workout-session .session-search-overlay {

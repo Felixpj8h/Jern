@@ -1,7 +1,7 @@
 import type { Workout } from './types';
 import type { Folder, Routine } from '../routines/types';
 import { useState, useRef, useEffect, useCallback } from 'react';
-import type { Exercise, ExerciseProgress } from '../exercises/types';
+import type { Exercise, ExerciseProgress, Item } from '../exercises/types';
 import { api, API } from '../../shared/api/client';
 import { ACTIVE_WORKOUT_KEY, isSameExercise, lastSubstituteFor, rememberSubstituteFor, withCleanMuscleLabels, workoutSessionKey, workoutWriterId } from './session';
 import { WorkoutSessionView } from './WorkoutSessionView';
@@ -35,7 +35,13 @@ function storeRestDeadline(key: string | null, end: number | null) {
     } catch { /* The in-memory timer still works. */ }
 }
 
-export function WorkoutLogger({ workout, folders, active, start, startAdHoc, setWorkout, editing, finish, saveEdit, cancel, pause, onRevision, acknowledgedRevision }: { acknowledgedRevision?: number; onRevision?: (key: string, revision: number, source?: 'reload') => void; workout: Workout | null; folders: Folder[]; active: Workout[]; start: (r: Routine) => void; startAdHoc: () => Promise<void>; setWorkout: (x: Workout) => void; editing: boolean; finish: (x: Workout) => Promise<void>; saveEdit: (x: Workout) => Promise<void>; cancel?: (x: Workout) => Promise<void>; pause?: (x: Workout) => Promise<void> }) {
+export function WorkoutLogger({ workout, folders, active, start, startAdHoc, setWorkout, editing, finish, saveEdit, cancel, pause, onRevision, acknowledgedRevision, showingProgress, onViewProgress }: {
+    acknowledgedRevision?: number; onRevision?: (key: string, revision: number, source?: 'reload') => void;
+    workout: Workout | null; folders: Folder[]; active: Workout[]; start: (r: Routine) => void; startAdHoc: () => Promise<void>;
+    setWorkout: (x: Workout) => void; editing: boolean; finish: (x: Workout) => Promise<void>; saveEdit: (x: Workout) => Promise<void>;
+    cancel?: (x: Workout) => Promise<void>; pause?: (x: Workout) => Promise<void>;
+    showingProgress?: boolean; onViewProgress?: (exercise: Item, trigger: HTMLButtonElement) => void;
+}) {
     const generation = useRef(sessionGeneration());
     const workoutKey = workout?.id ? workoutSessionKey(workout) : undefined;
     const revision = useRef(Math.max(workout?.revision ?? 0, acknowledgedRevision ?? 0) || undefined);
@@ -462,6 +468,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
     };
     const remaining = restUntil ? Math.max(0, Math.ceil((restUntil - now) / 1000)) : 0;
     return <WorkoutSessionView workout={workout} editing={editing} onChange={setWorkout} open={selectedIndex} onOpen={selectExercise} onMoveExercise={moveExercise} onRemoveExercise={removeExercise} previous={previous} history={progressByExercise} bestWorkoutVolume={bestWorkoutVolume}
+        showingProgress={showingProgress} onViewProgress={onViewProgress}
         onPair={(index) => { const id = crypto.randomUUID(); setWorkout({...workout, exercises: workout.exercises.map((item, i) => i === selectedIndex || i === index ? {...item, superset_id:id} : item)}); }}
         onFinish={() => void finishSession()} onPause={!editing && pause ? () => void pauseSession() : undefined}
         onCancel={!editing && cancel ? () => void cancelSession() : undefined} pausing={pausing} reloading={reloading} onReloadSaved={() => void reloadSavedWorkout()} error={pauseError || saveError}

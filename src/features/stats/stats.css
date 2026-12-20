@@ -11,6 +11,17 @@
 }
 
 /* Header */
+.stats-back-to-workout {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-bottom: 6px;
+  padding: 0 8px 0 0;
+  background: transparent;
+  color: var(--accent-dark);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+}
 .stats-head {
   display: flex;
   align-items: center;

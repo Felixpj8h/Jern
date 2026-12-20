@@ -186,15 +186,29 @@ it('tracks set completion, saves it, and restores progress on remount', async ()
     expect(screen.getByText('0 of 1 exercises')).toBeTruthy();
 });
 
-it('keeps set removal in the exercise menu and updates progress after removal', () => {
+it('shows removal controls in edit mode for warm-up and working sets and restores logging when done', () => {
     function Harness() {
-        const [workout, update] = useState<Workout>({ ...original, completed: false, exercises: [{ name: 'Squat', sets: [{ weight: 60, reps: 8, completed: true }, { weight: 60, reps: 8 }] }] });
+        const [workout, update] = useState<Workout>({ ...original, completed: false, exercises: [{ name: 'Squat', sets: [
+            { weight: 40, reps: 8, is_warmup: true }, { weight: 60, reps: 8, completed: true }, { weight: 65, reps: 8, is_warmup: false },
+        ] }] });
         return <WorkoutLogger {...props} workout={workout} setWorkout={update} editing={false}/>;
     }
     render(<Harness/>);
-    fireEvent.click(screen.getByLabelText('Squat actions'));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove set 2' }));
+    const menu = screen.getByLabelText('Squat actions');
+    fireEvent.click(menu);
+    expect(screen.queryByRole('button', { name: /^Remove Squat/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit exercise' }));
+    expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus();
+    expect(screen.getAllByRole('button', { name: /^Remove Squat/ })).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Squat warm-up 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Squat set 2' }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(menu).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /^Remove Squat/ })).toBeNull();
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(screen.getByRole('checkbox', { name: 'Complete Squat set 1' })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Squat set 1 weight in kg' })).toHaveValue('60');
     expect(screen.getByText('1 of 1 exercises')).toBeTruthy();
 });
 
@@ -402,9 +416,14 @@ it('keeps a setless exercise incomplete, including after adding and removing its
     fireEvent.click(screen.getByLabelText('Complete Row set 1'));
     expect(screen.getByRole('button',{name:'Review workout'})).toHaveClass('ready');
     fireEvent.click(screen.getByLabelText('Row actions'));
-    fireEvent.click(screen.getByRole('button',{name:'Remove set 1'}));
+    fireEvent.click(screen.getByRole('button',{name:'Edit exercise'}));
+    fireEvent.click(screen.getByRole('button',{name:'Remove Row set 1'}));
+    expect(screen.getByRole('button',{name:'Done'})).toHaveFocus();
     expect(screen.getByRole('button',{name:'Review workout'})).not.toHaveClass('ready');
     expect(screen.getByRole('button',{name:/Exercise 3: Row, Not started, 0 of 0/})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/Exercise 2: Bench/}));
+    expect(screen.queryByRole('button',{name:/Remove Bench set/})).toBeNull();
+    expect(screen.getByRole('checkbox',{name:'Complete Bench set 1'})).toBeTruthy();
 });
 
 it('reviews workout stats from checked sets only and finishes explicitly', () => {
@@ -767,6 +786,47 @@ it('suggests adding weight after the top of the range and applies it', async () 
     fireEvent.click(within(note).getByRole('button', { name: 'Use 102.5 kg' }));
     expect(saved.exercises[0].sets?.map(set => set.weight)).toEqual([102.5, 102.5]);
     expect(screen.queryByRole('note', { name: 'Weight suggestion' })).toBeNull();
+});
+
+it('remembers a custom increment for the selected exercise and resets it to the equipment default', async () => {
+    setWorkoutPreferences({ setPrefill: 'off' });
+    const squat = { ...liveSquat.exercises[0], target_reps_min: 6, target_reps_max: 8, sets: [{ weight: 100, reps: 6 }] };
+    const press = { ...squat, name: 'Leg press', cached_exercise_id: 8 };
+    const workout = { ...liveSquat, exercises: [squat, press] };
+    const sessions = [{ performed_on: '2026-11-20', sets: [{ weight: 100, reps: 8 }] }];
+    vi.mocked(api).mockImplementation(async path => path === '/workouts/42/exercise-progress' ? {
+        7: { exercise: { id: 7, name: 'Squat', equipment: 'Barbell' }, sessions, personal_best_weight: 100, personal_best_1rm: 127 },
+        8: { exercise: { id: 8, name: 'Leg press', equipment: 'Machine' }, sessions, personal_best_weight: 100, personal_best_1rm: 127 },
+    } : {});
+    const openIncrement = () => {
+        fireEvent.click(screen.getByLabelText('Squat actions'));
+        fireEvent.click(screen.getByRole('button', { name: 'Weight increment' }));
+        return screen.getByRole('textbox', { name: 'Weight increment (kg)' });
+    };
+    const saveIncrement = () => fireEvent.click(screen.getByRole('button', { name: 'Save increment' }));
+
+    const view = render(<LiveHarness initial={workout}/>);
+    await screen.findByRole('button', { name: 'Use 102.5 kg' });
+    const input = openIncrement();
+    fireEvent.change(input, { target: { value: '0' } });
+    saveIncrement();
+    expect(screen.getByRole('alert')).toHaveTextContent('positive increment');
+    fireEvent.change(input, { target: { value: '1,25' } });
+    saveIncrement();
+    expect(screen.getByRole('button', { name: 'Use 101.25 kg' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Squat set 1 weight in kg' })).toHaveValue('100');
+
+    fireEvent.click(screen.getByRole('button', { name: /Exercise 2: Leg press/ }));
+    expect(screen.getByRole('button', { name: 'Use 102.5 kg' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Exercise 1: Squat/ }));
+    view.unmount();
+    render(<LiveHarness initial={workout}/>);
+    await screen.findByRole('button', { name: 'Use 101.25 kg' });
+    const reopened = openIncrement();
+    expect(reopened).toHaveValue('1.25');
+    fireEvent.change(reopened, { target: { value: '' } });
+    saveIncrement();
+    expect(screen.getByRole('button', { name: 'Use 102.5 kg' })).toBeTruthy();
 });
 
 it('suggests going lighter after hard missed reps and only changes eligible set weights', async () => {

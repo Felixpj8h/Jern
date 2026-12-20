@@ -26,17 +26,6 @@ export const setTypeOptions = (firstWorkingSet: boolean) => SET_TYPES.filter(opt
 export const plannedSetTypes = (types: SetType[] | undefined, count: number): SetType[] =>
     Array.from({ length: Math.max(0, count) }, (_, index) => index === 0 && types?.[0] === 'drop' ? 'normal' : types?.[index] ?? 'normal');
 
-/** The last set's type, or custom when an earlier set has its own type. */
-export function lastSetType(types: SetType[] | undefined, count: number): SetType | 'custom' {
-    const planned = plannedSetTypes(types, count);
-    const last = planned.at(-1) ?? 'normal';
-    return planned.slice(0, -1).some(type => type !== 'normal') ? 'custom' : last;
-}
-
-/** Normal sets, with the given type for the last one. */
-export const withLastSetType = (type: SetType, count: number): SetType[] =>
-    compactSetTypes(Array.from({ length: count }, (_, index) => index === count - 1 ? type : 'normal'), count);
-
 /** The stored form: without trailing normal sets, so an all-normal exercise has none. */
 export function compactSetTypes(types: SetType[] | undefined, count: number): SetType[] {
     const compact = plannedSetTypes(types, count);

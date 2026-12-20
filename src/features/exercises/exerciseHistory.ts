@@ -27,30 +27,30 @@ export function progressSets<S extends LoggedSet>(sets: S[] | undefined, checked
     return workingSets(sets, checkedOnly).filter(set => set.reps > 0 && (set.completed !== false || set.weight > 0));
 }
 
-/**
- * Groups history by exercise. Linked exercises group by ID; an unlinked name joins the one ID
- * logged with that name, and stays separate when several IDs share it. Tricep pushdown
- * variants count as one exercise. Names shared by separate exercises get a suffix.
- */
-export function exerciseRecords<W extends LoggedWorkout>(workouts: W[]): ExerciseRecord<W>[] {
-    const ordered = [...workouts].sort((a, b) => a.performed_on.localeCompare(b.performed_on) || (a.id ?? 0) - (b.id ?? 0));
+/** Resolve a lift using the same ID, legacy-name and alias rules as its history. */
+export function exerciseHistoryKey(workouts: LoggedWorkout[]) {
     const idsByName = new Map<string, Set<number>>();
     const pushdownIds = new Set<number>();
-    for (const workout of ordered) for (const exercise of workout.exercises) {
+    for (const workout of workouts) for (const exercise of workout.exercises) {
         const id = linkedId(exercise);
         if (id == null) continue;
         if (isPushdown(exercise.name)) pushdownIds.add(id);
         const name = normalizedName(exercise.name);
         idsByName.set(name, (idsByName.get(name) ?? new Set<number>()).add(id));
     }
-    const keyOf = (exercise: LoggedExercise) => {
+    return (exercise: LoggedExercise) => {
         const name = normalizedName(exercise.name);
         const candidates = idsByName.get(name);
         const id = linkedId(exercise) ?? (candidates?.size === 1 ? [...candidates][0] : undefined);
         if (isPushdown(name) || (id != null && pushdownIds.has(id))) return PUSHDOWN_KEY;
         return id == null ? 'legacy:' + name : 'id:' + id;
     };
+}
 
+/** Groups logged sets into sessions and distinguishes separate exercises with the same name. */
+export function exerciseRecords<W extends LoggedWorkout>(workouts: W[]): ExerciseRecord<W>[] {
+    const ordered = [...workouts].sort((a, b) => a.performed_on.localeCompare(b.performed_on) || (a.id ?? 0) - (b.id ?? 0));
+    const keyOf = exerciseHistoryKey(ordered);
     const records = new Map<string, ExerciseRecord<W>>();
     ordered.forEach((workout, index) => {
         const checkedOnly = tracksCompletion(workout);

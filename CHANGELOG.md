@@ -1,5 +1,12 @@
 # Changelog
 
+## 20 December 2026
+
+- Choose a type for each working set in the workout day builder. This change is local.
+- Use Edit exercise to remove sets in place with row-level × buttons. This change is local.
+- Set a weight increment per exercise so workout suggestions match the available equipment. The setting is saved on this device.
+- Open the current exercise in Stats from Last time and return to the same spot while the workout and rest timer keep running. 
+
 ## 9 December 2026
 
 - Align the Stats icon beside its label in the mobile More menu. This fix is local.

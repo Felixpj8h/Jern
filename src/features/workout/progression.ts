@@ -41,7 +41,7 @@ function effortNote(sets: PreviousSet[]): string {
     return highest > 0 ? ` · Up to RPE ${highest}` : '';
 }
 
-export function progressionSuggestion(item: Item | undefined, previous: ExerciseProgress | null | undefined): ProgressionSuggestion | null {
+export function progressionSuggestion(item: Item | undefined, previous: ExerciseProgress | null | undefined, increment?: number): ProgressionSuggestion | null {
     const sessions = previous?.sessions ?? [];
     const last = lastWeightedSession(sessions);
     if (!item || !last) return null;
@@ -69,7 +69,7 @@ export function progressionSuggestion(item: Item | undefined, previous: Exercise
         max = Math.max(...reps);
     }
 
-    const step = weightStep(previous?.exercise?.equipment ?? item.exercise?.equipment);
+    const step = increment ?? weightStep(previous?.exercise?.equipment ?? item.exercise?.equipment);
     const hardMisses = min ? heaviest.filter(set => set.reps < min && isHard(set)) : [];
     if (hardMisses.length > heaviest.length / 2) {
         const weight = Number((from - step).toFixed(2));

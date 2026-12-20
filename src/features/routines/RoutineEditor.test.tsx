@@ -71,29 +71,41 @@ it('hides drag handles for read-only routines and a single exercise', () => {
     expect(screen.queryByRole('button', { name: /^Reorder / })).toBeNull();
 });
 
-it('sets a last-set type, keeps it on the last set when the count changes, and saves it', async () => {
+it('saves types by set number and gives added sets the normal type', async () => {
     const { container } = render(<RoutineEditor {...props} routine={routine}/>);
     const desktop = within(container.querySelector<HTMLElement>('.desktop-rest-builder')!);
-    const benchLastSet = desktop.getByRole('combobox', { name: 'Bench last set' });
-    expect(benchLastSet).toHaveValue('normal');
-    fireEvent.change(benchLastSet, { target: { value: 'drop' } });
-    expect(benchLastSet).toHaveValue('drop');
+    const summary = desktop.getByLabelText('Bench set types');
+    fireEvent.click(summary);
+    expect(summary.closest('details')).toHaveAttribute('open');
+    const benchType = (set: number) => desktop.getByRole('combobox', { name: `Bench set ${set} type` });
+    expect([...benchType(1).querySelectorAll('option')].map(option => option.value)).toEqual(['normal', 'amrap', 'failure']);
+    fireEvent.change(benchType(1), { target: { value: 'amrap' } });
+    fireEvent.change(benchType(2), { target: { value: 'failure' } });
+    fireEvent.change(benchType(3), { target: { value: 'drop' } });
     fireEvent.change(desktop.getByLabelText('Bench sets'), { target: { value: '4' } });
-    expect(desktop.getByRole('combobox', { name: 'Bench last set' })).toHaveValue('drop');
-    fireEvent.change(desktop.getByLabelText('Row sets'), { target: { value: '1' } });
-    expect([...desktop.getByRole('combobox', { name: 'Row last set' }).querySelectorAll('option')].map(option => option.value)).toEqual(['normal', 'amrap', 'failure']);
+    expect(benchType(3)).toHaveValue('drop');
+    expect(benchType(4)).toHaveValue('normal');
     fireEvent.submit(screen.getByRole('dialog', { name: 'Routine editor' }));
     await waitFor(() => expect(props.done).toHaveBeenCalledOnce());
     const body = JSON.parse(vi.mocked(api).mock.calls[0][1]!.body as string);
-    expect(body.exercises[0]).toMatchObject({ planned_sets: 4, set_types: ['normal', 'normal', 'normal', 'drop'] });
+    expect(body.exercises[0]).toMatchObject({ planned_sets: 4, set_types: ['amrap', 'failure', 'drop'] });
     expect(body.exercises[1].set_types).toBeUndefined();
 });
 
-it('shows per-set types from the coach as Custom until a last-set type is chosen', () => {
-    const custom = { ...routine, exercises: [{ ...routine.exercises[0], set_types: ['normal', 'amrap', 'normal'] as const }] } as unknown as Routine;
+it('edits saved per-set types from the mobile builder and omits removed sets on save', async () => {
+    const custom: Routine = { ...routine, exercises: [{ ...routine.exercises[0], set_types: ['normal', 'amrap', 'drop'] }] };
     const { container } = render(<RoutineEditor {...props} routine={custom}/>);
-    const select = within(container.querySelector<HTMLElement>('.desktop-rest-builder')!).getByRole('combobox', { name: 'Bench last set' });
-    expect(select).toHaveValue('custom');
-    fireEvent.change(select, { target: { value: 'failure' } });
-    expect(select).toHaveValue('failure');
+    const mobile = within(container.querySelector<HTMLElement>('[aria-label="Sets and reps"]')!);
+    fireEvent.click(mobile.getByLabelText('Bench set types'));
+    const benchType = (set: number) => mobile.getByRole('combobox', { name: `Bench set ${set} type` });
+    expect(benchType(2)).toHaveValue('amrap');
+    expect(benchType(3)).toHaveValue('drop');
+    fireEvent.change(benchType(1), { target: { value: 'failure' } });
+    fireEvent.change(mobile.getByLabelText('Bench sets'), { target: { value: '2' } });
+    expect(mobile.queryByRole('combobox', { name: 'Bench set 3 type' })).toBeNull();
+    expect(benchType(2)).toHaveValue('amrap');
+    fireEvent.submit(screen.getByRole('dialog', { name: 'Routine editor' }));
+    await waitFor(() => expect(props.done).toHaveBeenCalledOnce());
+    const body = JSON.parse(vi.mocked(api).mock.calls[0][1]!.body as string);
+    expect(body.exercises[0]).toMatchObject({ planned_sets: 2, set_types: ['failure', 'amrap'] });
 });

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Workout } from '../workout/types';
+import { exerciseHistoryKey, type LoggedExercise } from '../exercises/exerciseHistory';
 import { today } from '../../shared/lib/format';
 import { useBackAction } from '../../shared/lib/backNavigation';
 import { useModalFocus } from '../../shared/ui/useModalFocus';
@@ -22,16 +23,23 @@ const METRICS: Record<ExerciseSummary['mode'], [Metric, Metric]> = {
 };
 
 /** Per-exercise progress from completed workouts: headline stats, a progress chart, recent sessions and the muscles worked. */
-export function ExerciseStats({ history, historyLoaded, readOnly = false }: { history: Workout[]; historyLoaded: boolean; readOnly?: boolean }) {
+export function ExerciseStats({ history, historyLoaded, readOnly = false, initialExercise, onBackToWorkout }: {
+    history: Workout[]; historyLoaded: boolean; readOnly?: boolean; initialExercise?: LoggedExercise; onBackToWorkout?: () => void;
+}) {
     const exercises = useMemo(() => summarizeExercises(history), [history]);
+    const initialKey = useMemo(() => initialExercise && exerciseHistoryKey(history.filter(workout => workout.completed))(initialExercise), [history, initialExercise]);
     const [period, setPeriod] = useState<StatsPeriod>('All');
     const [selectedKey, setSelectedKey] = useState<string>();
     const [metric, setMetric] = useState<0 | 1>(0);
     const [mobileView, setMobileView] = useState<'muscles' | 'sessions'>('muscles');
     const [pickerOpen, setPickerOpen] = useState(false);
-    const selected = exercises.find(exercise => exercise.key === selectedKey) ?? exercises[0];
+    const key = selectedKey ?? initialKey;
+    const selected = key === undefined ? exercises[0] : exercises.find(exercise => exercise.key === key);
+    const backButton = useRef<HTMLButtonElement>(null);
+    useLayoutEffect(() => { backButton.current?.focus({ preventScroll: true }); }, []);
 
     return <section className="exercise-stats" data-mobile-view={mobileView}>
+        {onBackToWorkout && <button ref={backButton} type="button" className="stats-back-to-workout" onClick={onBackToWorkout}>‹ Back to workout</button>}
         <header className="stats-head">
             <h1>Exercise stats</h1>
             <div className="weight-ranges" role="group" aria-label="Stats period">
@@ -39,6 +47,7 @@ export function ExerciseStats({ history, historyLoaded, readOnly = false }: { hi
             </div>
         </header>
         {!historyLoaded ? <p className="stats-page-status" role="status">Loading your exercise history…</p>
+            : !selected && initialExercise ? <div className="stats-page-empty"><h2>{initialExercise.name}</h2><p>No completed sets appear in Stats for this exercise yet.</p></div>
             : !selected ? <div className="stats-page-empty"><h2>No exercise stats yet</h2><p>Complete a workout and every exercise you log appears here.</p></div>
             : <div className="stats-layout">
                 <aside className="stats-exercises" aria-label="Exercises">

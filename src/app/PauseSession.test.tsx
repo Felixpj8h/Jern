@@ -82,6 +82,57 @@ it.each(['dashboard', 'mobile', 'desktop'])('opens the chooser from %s even when
 const cancellationWorkout = { id: 42, name: 'Fullbody', performed_on: '2026-10-20', completed: false, exercises: [{ cached_exercise_id: 7, name: 'Bench press', sets: [{ weight: 22.5, reps: 8 }] }] };
 const athlete = { name: 'Athlete', firstName: 'Athlete', email: 'athlete@example.com' };
 
+it('opens the current lift in Stats and returns to the same live workout and rest timer', async () => {
+    const bench = cancellationWorkout.exercises[0];
+    const squat = { cached_exercise_id: 8, name: 'Squat', sets: [{ weight: 50, reps: 6 }] };
+    const draft = { ...cancellationWorkout, exercises: [squat, bench] };
+    const history = [
+        { ...draft, id: 2, performed_on: '2026-10-19', completed: true, exercises: [squat] },
+        { ...draft, id: 1, performed_on: '2026-10-18', completed: true, exercises: [bench] },
+    ];
+    localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify(draft));
+    vi.mocked(api).mockImplementation(async path => {
+        if (path === '/workouts/active') return [draft];
+        if (path === '/workouts') return history;
+        if (path === '/workouts/42/exercise-progress') return {
+            7: { exercise: { id: 7, name: bench.name }, sessions: [{ performed_on: '2026-10-18', sets: bench.sets }], personal_best_weight: 22.5, personal_best_1rm: 28.5 },
+            8: { exercise: { id: 8, name: squat.name }, sessions: [] },
+        };
+        if (path.startsWith('/dashboard/exercise-body-map')) return { primary: [], secondary: [], muscles: [] };
+        return baseResponse(path);
+    });
+    render(<WorkoutApp user={athlete}/>);
+    fireEvent.click(await screen.findByRole('button', { name: /Exercise 2: Bench press/ }));
+    const weight = screen.getByRole<HTMLInputElement>('textbox', { name: 'Bench press set 1 weight in kg' });
+    fireEvent.change(weight, { target: { value: '25.5' } });
+    const clock = vi.spyOn(Date, 'now');
+    const started = Date.now();
+    clock.mockReturnValue(started);
+    fireEvent.click(screen.getByRole('button', { name: '◷ Rest 1:30' }));
+    fireEvent.click((await screen.findByText('Last time')).closest('summary')!);
+    const trigger = screen.getByRole('button', { name: 'View progress' });
+    const scroller = document.scrollingElement ?? document.documentElement;
+    scroller.scrollTop = 115;
+    fireEvent.click(trigger);
+    expect(screen.getByRole('heading', { level: 2, name: 'Bench press' })).toBeTruthy();
+    expect(screen.getByRole('figure', { name: 'Est. 1RM by session, all time' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Bench press set 1 weight in kg' })).toBeNull();
+    expect(scroller.scrollTop).toBe(0);
+    clock.mockReturnValue(started + 20_000);
+    await waitFor(() => expect(document.querySelector('.session-rest')?.textContent).toContain('1:10'));
+    fireEvent.click(screen.getByRole('button', { name: /Back to workout/ }));
+    expect(screen.getByRole('textbox', { name: 'Bench press set 1 weight in kg' })).toBe(weight);
+    expect(weight.value).toBe('25.5');
+    expect(screen.getByRole('timer').textContent).toContain('1:10');
+    expect(scroller.scrollTop).toBe(115);
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole('heading', { name: 'Exercise stats' })).toBeTruthy();
+    window.history.back();
+    expect(await screen.findByRole('textbox', { name: 'Bench press set 1 weight in kg' })).toBe(weight);
+});
+
 it('keeps a delayed workout start attached to its originating routine', async () => {
     const squat = { id: 1, name: 'Leg day', exercises: [{ exercise_id: 1, name: 'Squat' }] };
     const bench = { id: 2, name: 'Push day', exercises: [{ exercise_id: 2, name: 'Bench' }] };

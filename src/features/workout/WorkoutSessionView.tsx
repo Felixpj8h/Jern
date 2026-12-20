@@ -2,7 +2,7 @@ import { DismissibleDetails } from '../../shared/ui/DismissibleDetails';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import type { Workout } from './types';
-import type { Exercise, ExerciseProgress } from '../exercises/types';
+import type { Exercise, ExerciseProgress, Item } from '../exercises/types';
 import { formatClockTime, formatRestDuration } from '../../shared/lib/format';
 import { useScreenWakeLock } from '../../shared/lib/useScreenWakeLock';
 import { useBackAction } from '../../shared/lib/backNavigation';
@@ -11,8 +11,10 @@ import { SortHandle } from '../../shared/ui/SortHandle';
 import { useWorkoutPreferences } from './workoutPreferences';
 import { lastWeightedSession, matchFirstSetWeight, nextSet } from './setPrefill';
 import { SET_TYPES, setTypeOf, setTypeTag, type SetType } from '../exercises/setTypes';
-import { applySuggestion, progressionSuggestion } from './progression';
+import { applySuggestion, progressionSuggestion, weightStep } from './progression';
 import { personalRecords, type PersonalRecord } from './personalRecords';
+import { useWeightIncrement, weightIncrementKey } from './weightIncrements';
+import { WeightIncrementEditor } from './WeightIncrementEditor';
 import './workout-session.css';
 type Props = {
  workout: Workout; editing: boolean; onChange: (workout: Workout) => void; open: number; onOpen: (index: number) => void; onRemoveExercise: () => void; onPair: (index: number) => void; previous: ExerciseProgress | null;
@@ -20,6 +22,7 @@ type Props = {
  onFinish: () => void; onPause?: () => void; onCancel?: () => void; pausing: boolean; reloading?: boolean; onReloadSaved?: () => void; error: string;
  restRemaining: number; onRest: (seconds: number) => void; onSkipRest: () => void;
  onMoveExercise: (from: number, to: number) => void;
+ showingProgress?: boolean; onViewProgress?: (exercise: Item, trigger: HTMLButtonElement) => void;
  searchOpen: boolean; substituteIndex: number | null; recentSubstitute: Exercise | null; onRevert: () => void; supersetSearch: boolean; onOpenSearch: (index: number | null, forSuperset?: boolean) => void; onCloseSearch: () => void;
  query: string; onQuery: (query: string) => void; results: Exercise[]; onChoose: (exercise: Exercise) => void; searchLoading: boolean; searchError: string;
 };
@@ -32,19 +35,28 @@ const progress = (item: Workout['exercises'][number]) => {
  return { total, checked, label: total > 0 && checked === total ? 'Completed' : checked ? 'In progress' : 'Not started' };
 };
 export function WorkoutSessionView(p: Props) {
- const {workout, editing, onChange, open, onOpen, onMoveExercise, onRemoveExercise, onPair, previous, history, bestWorkoutVolume, onFinish, onPause, onCancel, pausing, reloading, onReloadSaved, error, restRemaining, onRest, onSkipRest, searchOpen, substituteIndex, recentSubstitute, onRevert, supersetSearch, onOpenSearch, onCloseSearch, query, onQuery, results, onChoose, searchLoading, searchError} = p;
+ const {workout, editing, onChange, open, onOpen, onMoveExercise, onRemoveExercise, onPair, previous, history, bestWorkoutVolume, onFinish, onPause, onCancel, pausing, reloading, onReloadSaved, error, restRemaining, onRest, onSkipRest, showingProgress, onViewProgress, searchOpen, substituteIndex, recentSubstitute, onRevert, supersetSearch, onOpenSearch, onCloseSearch, query, onQuery, results, onChoose, searchLoading, searchError} = p;
  const [overview, setOverview] = useState(false);
  const [review, setReview] = useState(false);
+ const [editingSets, setEditingSets] = useState(false);
+ const [incrementEditor, setIncrementEditor] = useState<{ key: string; index: number }>();
  const preferences = useWorkoutPreferences();
  // Keep the phone awake between sets while a live workout is on screen.
  useScreenWakeLock(!editing);
  const dialog = useRef<HTMLElement>(null), heading = useRef<HTMLDivElement>(null);
  const exerciseSelector = useRef<HTMLButtonElement>(null);
  const addExerciseButton = useRef<HTMLButtonElement>(null);
+ const doneEditingSets = useRef<HTMLButtonElement>(null);
  const dialogTrigger = useRef<HTMLButtonElement>(null);
  const closeSearchRef = useRef(onCloseSearch);
  useEffect(() => { closeSearchRef.current = onCloseSearch; }, [onCloseSearch]);
  const modalOpen = overview || searchOpen;
+ const closeSetEditor = () => {
+  setEditingSets(false);
+  heading.current?.querySelector<HTMLElement>('.exercise-menu summary')?.focus();
+ };
+ useBackAction(editingSets && !modalOpen && !showingProgress, closeSetEditor);
+ useLayoutEffect(() => { if (editingSets) doneEditingSets.current?.focus(); }, [editingSets]);
  useBackAction(modalOpen, () => { setOverview(false); onCloseSearch(); });
  useLayoutEffect(() => {
   if (!modalOpen) return;
@@ -72,6 +84,7 @@ export function WorkoutSessionView(p: Props) {
  }, [modalOpen, searchOpen]);
  const openExerciseSearch = (trigger: HTMLButtonElement, index: number | null, forSuperset = false) => {
   dialogTrigger.current = trigger;
+  setEditingSets(false);
   // iOS opens the keyboard only if focus happens in the originating tap.
   flushSync(() => onOpenSearch(index, forSuperset));
  };
@@ -89,9 +102,10 @@ export function WorkoutSessionView(p: Props) {
   setReview(showReview);
   setOverview(true);
  };
+ const selectExercise = (index: number) => { setEditingSets(false); setIncrementEditor(undefined); onOpen(index); };
  const goToMissing = (index: number) => {
   setOverview(false);
-  onOpen(index);
+  selectExercise(index);
   requestAnimationFrame(() => {
    const row = heading.current?.closest('article')?.querySelector<HTMLElement>('.session-set-row:not(.warmup):not(.completed)');
    if (!row) { heading.current?.scrollIntoView?.({block:'start'}); return; }
@@ -103,11 +117,19 @@ export function WorkoutSessionView(p: Props) {
    row.addEventListener('animationend', () => row.classList.remove('session-set-missing'), {once:true});
   });
  };
- const navigate = (index: number) => { onOpen(index); requestAnimationFrame(() => heading.current?.scrollIntoView?.({block:'start'})); };
+ const navigate = (index: number) => { selectExercise(index); requestAnimationFrame(() => heading.current?.scrollIntoView?.({block:'start'})); };
  const update = (index: number, patch: Partial<Workout['exercises'][number]>) => onChange({...workout, exercises: workout.exercises.map((item, i) => i === index ? {...item, ...patch} : item)});
  const item = workout.exercises[open];
+ const exerciseSets = item?.sets ?? [];
+ const firstWorkingSet = exerciseSets.findIndex(set => !set.is_warmup);
+ const incrementKey = item && !editing ? weightIncrementKey(item) : undefined;
+ const increment = useWeightIncrement(incrementKey);
+ const closeIncrementEditor = () => {
+  setIncrementEditor(undefined);
+  heading.current?.querySelector<HTMLElement>('.exercise-menu summary')?.focus({ preventScroll: true });
+ };
  const partnerIndex = item?.superset_id ? workout.exercises.findIndex((other, index) => index !== open && other.superset_id === item.superset_id) : -1;
- const suggestion = !editing && preferences.weightSuggestions ? progressionSuggestion(item, previous) : null;
+ const suggestion = !editing && preferences.weightSuggestions ? progressionSuggestion(item, previous, increment) : null;
  const checkedWorkingSets = (sets: NonNullable<typeof item>['sets']) => sets?.filter(set => set.completed && !set.is_warmup).length ?? 0;
  // Checking a working set starts the rest. In a superset, rest starts once both exercises have finished the round.
  // A drop set follows its set without rest, so the timer waits for the last set of the drop chain.
@@ -130,18 +152,29 @@ export function WorkoutSessionView(p: Props) {
  // Records compare a live workout with history. An edited workout could be compared with later sessions.
  const records = review && !editing ? personalRecords(workout, history, bestWorkoutVolume) : [];
  const workoutRecord = records.some(record => record.kind === 'workout-volume');
- return <section className="workout-session" onFocusCapture={event => {
+ return <section className="workout-session" hidden={showingProgress} onFocusCapture={event => {
   const target = event.target;
   if (!window.matchMedia?.('(max-width: 760px)').matches && !dialog.current?.contains(target) && target.matches('input:not([type="checkbox"]), textarea')) {
    target.scrollIntoView?.({ block: 'nearest' });
   }
  }}>
-  <header className="session-header"><p className="session-eyebrow">{editing ? 'EDIT WORKOUT' : 'ACTIVE WORKOUT'}</p><div className="session-title-row"><input aria-label="Workout name" className="session-title" value={workout.name} onChange={e => onChange({...workout,name:e.target.value})}/><div className="session-header-actions">{!editing && onPause && <button type="button" className="session-pause" aria-label="Pause session" disabled={pausing} onClick={onPause}><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><rect x="6" y="4" width="4" height="16" rx="1.5"/><rect x="14" y="4" width="4" height="16" rx="1.5"/></svg></button>}<button type="button" className="session-finish" aria-label={editing ? 'Save changes' : 'Finish workout ✓'} disabled={pausing} onClick={onFinish}>{editing ? 'Save' : 'Finish'}</button>{!editing && onCancel && <DismissibleDetails closeOnAction className="session-menu"><summary aria-label="Workout actions">⋮</summary><div><button type="button" className="session-danger" disabled={pausing} onClick={onCancel}>Cancel workout</button></div></DismissibleDetails>}</div></div><p className="session-meta">{reloading ? 'Reloading saved workout…' : pausing ? 'Saving session…' : editing ? workout.performed_on : `Started ${workout.started_at ? formatClockTime(workout.started_at) : 'now'} · Auto-saves`}</p></header>
+  <header className="session-header"><p className="session-eyebrow">{editing ? 'EDIT WORKOUT' : 'ACTIVE WORKOUT'}</p><div className="session-title-row"><input aria-label="Workout name" className="session-title" value={workout.name} onChange={e => onChange({...workout,name:e.target.value})}/><div className="session-header-actions">{!editing && onPause && <button type="button" className="session-pause" aria-label="Pause session" disabled={pausing} onClick={onPause}><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><rect x="6" y="4" width="4" height="16" rx="1.5"/><rect x="14" y="4" width="4" height="16" rx="1.5"/></svg></button>}<button type="button" className="session-finish" aria-label={editing ? 'Save changes' : 'Finish workout ✓'} disabled={pausing} onClick={onFinish}>{editing ? 'Save' : 'Finish'}</button>{!editing && onCancel && <DismissibleDetails closeOnAction suspended={showingProgress} className="session-menu"><summary aria-label="Workout actions">⋮</summary><div><button type="button" className="session-danger" disabled={pausing} onClick={onCancel}>Cancel workout</button></div></DismissibleDetails>}</div></div><p className="session-meta">{reloading ? 'Reloading saved workout…' : pausing ? 'Saving session…' : editing ? workout.performed_on : `Started ${workout.started_at ? formatClockTime(workout.started_at) : 'now'} · Auto-saves`}</p></header>
   {error && <p role="alert" className="error">{error}{error.includes("409") && onReloadSaved && <button type="button" disabled={pausing} onClick={onReloadSaved}>{reloading ? 'Reloading…' : 'Reload saved workout'}</button>}</p>}
-  {item ? <div className="session-navigation"><button type="button" className="session-selector" ref={exerciseSelector} aria-haspopup="dialog" aria-expanded={overview} onClick={event => openOverview(event.currentTarget)}><span>Exercise {open + 1} of {workout.exercises.length}</span><b>{item.name}</b><span aria-hidden="true">⌄</span></button><div className="session-segments" aria-label="Exercise navigation">{workout.exercises.map((x,i) => {const state=progress(x); return <button type="button" key={i} aria-current={open === i ? 'step' : undefined} aria-label={`Exercise ${i+1}: ${x.name}, ${state.label}, ${state.checked} of ${state.total} sets`} onClick={() => onOpen(i)}><span><i style={{width:`${state.total ? state.checked/state.total*100 : 0}%`}}/></span></button>;})}</div><div className="session-progress"><span>{completed} of {workout.exercises.length} exercises</span><span role="progressbar" aria-label="Workout progress" aria-valuemin={0} aria-valuemax={workout.exercises.length} aria-valuenow={workout.exercises.reduce((sum,x) => {const state=progress(x); return sum+(state.total ? state.checked/state.total : 0);},0)} aria-valuetext={`${checked} of ${total} sets completed`}>{checked} of {total} sets checked</span></div></div> : <p>No exercises yet. Add an exercise to get started.</p>}
+  {item ? <div className="session-navigation"><button type="button" className="session-selector" ref={exerciseSelector} aria-haspopup="dialog" aria-expanded={overview} onClick={event => openOverview(event.currentTarget)}><span>Exercise {open + 1} of {workout.exercises.length}</span><b>{item.name}</b><span aria-hidden="true">⌄</span></button><div className="session-segments" aria-label="Exercise navigation">{workout.exercises.map((x,i) => {const state=progress(x); return <button type="button" key={i} aria-current={open === i ? 'step' : undefined} aria-label={`Exercise ${i+1}: ${x.name}, ${state.label}, ${state.checked} of ${state.total} sets`} onClick={() => selectExercise(i)}><span><i style={{width:`${state.total ? state.checked/state.total*100 : 0}%`}}/></span></button>;})}</div><div className="session-progress"><span>{completed} of {workout.exercises.length} exercises</span><span role="progressbar" aria-label="Workout progress" aria-valuemin={0} aria-valuemax={workout.exercises.length} aria-valuenow={workout.exercises.reduce((sum,x) => {const state=progress(x); return sum+(state.total ? state.checked/state.total : 0);},0)} aria-valuetext={`${checked} of ${total} sets completed`}>{checked} of {total} sets checked</span></div></div> : <p>No exercises yet. Add an exercise to get started.</p>}
   {restRemaining > 0 && <div className="session-rest" role="timer"><span>Rest <b>{formatRestDuration(restRemaining)}</b></span><button type="button" onClick={onSkipRest}>Skip</button></div>}
-  {item && <article className="session-exercise expanded"><div className="session-exercise-heading" ref={heading}><button type="button" className="session-exercise-toggle" aria-expanded="true" onClick={event => openOverview(event.currentTarget)}><span className={`session-exercise-number ${progress(item).label === 'Completed' ? 'done' : ''}`}>{String(open+1).padStart(2,'0')}</span><span className="session-exercise-copy"><b>{item.name}</b><small>{[muscle(item.primary_muscle),...(item.secondary_muscles ?? []).slice(0,1).map(muscle)].filter(Boolean).join(' · ') || 'Exercise'}</small></span></button><DismissibleDetails closeOnAction className="session-menu exercise-menu"><summary aria-label={`${item.name} actions`}>⋮</summary><div>{item.sets?.length ? item.sets.map((_,j) => <button type="button" key={j} className="session-danger" onClick={() => update(open,{sets:item.sets?.filter((_,i) => i !== j)})}>Remove set {j+1}</button>) : <span>No sets to remove</span>}<button type="button" className="session-danger session-remove-exercise" onClick={event => {
+  {item && <article className="session-exercise expanded"><div className="session-exercise-heading" ref={heading}><button type="button" className="session-exercise-toggle" aria-expanded="true" onClick={event => openOverview(event.currentTarget)}><span className={`session-exercise-number ${progress(item).label === 'Completed' ? 'done' : ''}`}>{String(open+1).padStart(2,'0')}</span><span className="session-exercise-copy"><b>{item.name}</b><small>{[muscle(item.primary_muscle),...(item.secondary_muscles ?? []).slice(0,1).map(muscle)].filter(Boolean).join(' · ') || 'Exercise'}</small></span></button><DismissibleDetails closeOnAction suspended={showingProgress} className="session-menu exercise-menu"><summary aria-label={`${item.name} actions`}>⋮</summary><div>
+   {incrementKey && <button type="button" disabled={pausing} onClick={() => flushSync(() => {
+    setEditingSets(false);
+    setIncrementEditor({ key: incrementKey, index: open });
+   })}>Weight increment</button>}
+   {(editingSets || exerciseSets.length > 0) && <button type="button" disabled={pausing} onClick={() => {
+    if (editingSets) { closeSetEditor(); return; }
+    setIncrementEditor(undefined);
+    setEditingSets(true);
+   }}>{editingSets ? 'Done editing exercise' : 'Edit exercise'}</button>}
+   <button type="button" className="session-danger session-remove-exercise" onClick={event => {
     event.currentTarget.closest('details')?.removeAttribute('open');
+    setEditingSets(false);
     onRemoveExercise();
     requestAnimationFrame(() => {
      const target = heading.current?.querySelector<HTMLButtonElement>('button') ?? addExerciseButton.current;
@@ -150,13 +183,20 @@ export function WorkoutSessionView(p: Props) {
     });
    }}>Remove exercise</button></div></DismissibleDetails></div>
   <div className="session-exercise-body">
+  {incrementKey && incrementEditor?.key === incrementKey && incrementEditor.index === open && <WeightIncrementEditor key={incrementKey} storageKey={incrementKey} increment={increment} defaultIncrement={weightStep(previous?.exercise?.equipment ?? item.exercise?.equipment)} close={closeIncrementEditor} />}
   {partnerIndex >= 0 && <div className="session-superset"><span>Superset with <b>{workout.exercises[partnerIndex].name}</b></span><button type="button" onClick={() => navigate(partnerIndex)}>Switch exercise</button><button type="button" onClick={() => onChange({...workout, exercises: workout.exercises.map(exercise => exercise.superset_id === item.superset_id ? {...exercise, superset_id:null} : exercise)})}>Unlink superset</button></div>}
   <div className="session-performance-row">
-   {lastSession ? <DismissibleDetails className="session-previous"><summary>
+   {lastSession ? <DismissibleDetails suspended={showingProgress} className="session-previous"><summary>
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6"/><path d="M12 7v5l3 2"/></svg>
     <span className="session-last-copy"><span>Last time</span><b>{lastTime}</b></span>
-   </summary><div><span>{lastSession.performed_on}</span><span>Best: {previous?.personal_best_weight} kg · est. 1RM {previous?.personal_best_1rm.toFixed(1)} kg</span></div></DismissibleDetails> : <span className="session-history-empty">No previous sets</span>}
-   {!editing && <button type="button" className="session-substitute" disabled={pausing} aria-label={item.substituted_from ? `Revert to ${item.substituted_from.name}` : undefined} onClick={item.substituted_from ? onRevert : event => openExerciseSearch(event.currentTarget, open)}>
+   </summary><div><span>{lastSession.performed_on}</span>
+    <span>Best: {previous?.personal_best_weight} kg · est. 1RM {previous?.personal_best_1rm.toFixed(1)} kg</span>
+    {!editing && onViewProgress && <button type="button" className="session-view-progress" disabled={pausing} onClick={event => onViewProgress(item, event.currentTarget)}>View progress</button>}
+   </div></DismissibleDetails> : <span className="session-history-empty">No previous sets</span>}
+   {!editing && <button type="button" className="session-substitute" disabled={pausing} aria-label={item.substituted_from ? `Revert to ${item.substituted_from.name}` : undefined} onClick={event => {
+    if (item.substituted_from) { setEditingSets(false); onRevert(); }
+    else openExerciseSearch(event.currentTarget, open);
+   }}>
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={item.substituted_from ? "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-2" : "M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"}/></svg>
     {item.substituted_from ? 'Revert' : 'Substitute'}
    </button>}
@@ -170,10 +210,56 @@ export function WorkoutSessionView(p: Props) {
    <button type="button" disabled={pausing} onClick={() => update(open, { sets: applySuggestion(item.sets ?? [], suggestion) })}>Use {suggestion.weight} kg</button>
   </div>}
   <button type="button" className="session-add-warmup" onClick={() => {const sets = item.sets ?? []; const index = sets.findIndex(set => !set.is_warmup); update(open,{sets:[...sets.slice(0,index < 0 ? sets.length : index),{weight:0,reps:0,completed:false,is_warmup:true},...sets.slice(index < 0 ? sets.length : index)]});}}>＋ Add warm-up set</button>
-  <div className="session-set-labels" aria-hidden="true"><span>SET</span><span>KG</span><span>REPS</span><span>RPE</span><span>✓</span></div>
-  {!item.sets?.length && <p className="session-meta">No sets yet. Add a set to track this exercise.</p>}
-  {item.sets?.map((set,j) => { const changeSet = (patch: Partial<typeof set>) => { const sets = item.sets?.map((entry,i) => i === j ? {...entry,...patch} : entry); update(open,{sets}); return sets; }; const changeWeight = (weight: number) => preferences.setPrefill === 'first' ? update(open,{sets:matchFirstSetWeight(item.sets ?? [], j, weight)}) : changeSet({weight}); const number = item.sets!.slice(0,j+1).filter(entry => entry.is_warmup === set.is_warmup).length; const label = `${item.name} ${set.is_warmup ? 'warm-up' : 'set'} ${number}`; const type = setTypeOf(set); const firstWorking = item.sets!.findIndex(entry => !entry.is_warmup) === j; return <div className={`session-set-row ${set.completed ? 'completed' : ''} ${set.is_warmup ? 'warmup' : ''} ${type !== 'normal' ? `typed ${type}` : ''}`} key={j}>{set.is_warmup ? <span>Warm-up</span> : <label className="session-set-type" title="Set type">{number}{type !== 'normal' && <small>{setTypeTag(type)}</small>}<select aria-label={`${label} type`} value={type} onChange={e => changeSet({set_type: e.target.value as SetType})}>{SET_TYPES.filter(option => option.value === type || !firstWorking || option.value !== 'drop').map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}<WeightInput value={set.weight} label={`${label} weight in kg`} onChange={changeWeight}/><input aria-label={`${label} reps`} inputMode="numeric" pattern="[0-9]*" value={set.reps || ''} placeholder="0" onChange={e => {if(/^\d*$/.test(e.target.value)) changeSet({reps:Number(e.target.value)});}}/><WeightInput value={set.exertion ?? 0} max={10} placeholder="—" label={`${label} RPE`} onChange={exertion => changeSet({exertion})}/><label className="session-set-completion"><input type="checkbox" className="session-set-check" aria-label={`Complete ${label}`} checked={Boolean(set.completed)} onChange={e => { const sets = changeSet({completed:e.target.checked}); if (e.target.checked && !set.is_warmup) restAfterCheck(sets, j); }}/></label></div>;})}
-  <div className="session-exercise-actions"><button type="button" onClick={() => update(open,{sets:[...(item.sets ?? []),nextSet(item.sets)]})}>＋ Add set</button>{partnerIndex < 0 && <button type="button" onClick={event => openExerciseSearch(event.currentTarget, null, true)}>＋ Add superset</button>}{(item.rest_seconds ?? 90)>0 && <button type="button" className="session-rest-button" onClick={() => onRest(item.rest_seconds ?? 90)}>◷ Rest {formatRestDuration(item.rest_seconds ?? 90)}</button>}</div><DismissibleDetails className="session-note"><summary>{item.note ? 'Edit note' : 'Add note'}</summary><textarea aria-label={`${item.name} note`} placeholder="How did this exercise feel?" value={item.note ?? ''} onChange={e => update(open,{note:e.target.value})}/></DismissibleDetails></div></article>}
+  <div onKeyDown={event => {
+   if (editingSets && event.key === 'Escape') { event.stopPropagation(); closeSetEditor(); }
+  }}>
+   <div className="session-set-labels">
+    <span aria-hidden="true">SET</span><span aria-hidden="true">KG</span><span aria-hidden="true">REPS</span><span aria-hidden="true">RPE</span>
+    {editingSets ? <button ref={doneEditingSets} type="button" className="session-set-edit-done" onClick={closeSetEditor}>Done</button> : <span aria-hidden="true">✓</span>}
+   </div>
+   {!exerciseSets.length && <p className="session-meta">No sets yet. Add a set to track this exercise.</p>}
+   {exerciseSets.map((set, index) => {
+    const changeSet = (patch: Partial<typeof set>) => {
+     const sets = exerciseSets.map((entry, i) => i === index ? {...entry, ...patch} : entry);
+     update(open, {sets});
+     return sets;
+    };
+    const changeWeight = (weight: number) => {
+     if (preferences.setPrefill === 'first') update(open, {sets: matchFirstSetWeight(exerciseSets, index, weight)});
+     else changeSet({weight});
+    };
+    const warmup = Boolean(set.is_warmup);
+    const number = exerciseSets.slice(0, index + 1).filter(entry => Boolean(entry.is_warmup) === warmup).length;
+    const label = `${item.name} ${warmup ? 'warm-up' : 'set'} ${number}`;
+    const type = setTypeOf(set);
+    return <div className={`session-set-row ${set.completed ? 'completed' : ''} ${warmup ? 'warmup' : ''} ${type !== 'normal' ? `typed ${type}` : ''}`} key={index}>
+     {warmup ? <span>Warm-up</span> : <label className="session-set-type" title="Set type">
+      {number}{type !== 'normal' && <small>{setTypeTag(type)}</small>}
+      <select aria-label={`${label} type`} value={type} onChange={event => changeSet({set_type: event.target.value as SetType})}>
+       {SET_TYPES.filter(option => option.value === type || index !== firstWorkingSet || option.value !== 'drop').map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+     </label>}
+     <WeightInput value={set.weight} label={`${label} weight in kg`} onChange={changeWeight}/>
+     <input aria-label={`${label} reps`} inputMode="numeric" pattern="[0-9]*" value={set.reps || ''} placeholder="0" onChange={event => {
+      if (/^\d*$/.test(event.target.value)) changeSet({reps: Number(event.target.value)});
+     }}/>
+     <WeightInput value={set.exertion ?? 0} max={10} placeholder="—" label={`${label} RPE`} onChange={exertion => changeSet({exertion})}/>
+     {editingSets ? <button type="button" className="session-remove-set" aria-label={`Remove ${label}`} disabled={pausing} onClick={event => {
+      if (index === exerciseSets.length - 1) {
+       const previousRemove = event.currentTarget.parentElement?.previousElementSibling?.querySelector<HTMLButtonElement>('.session-remove-set');
+       (previousRemove ?? doneEditingSets.current)?.focus({preventScroll: true});
+      }
+      update(open, {sets: exerciseSets.filter((_, i) => i !== index)});
+     }}>×</button> : <label className="session-set-completion">
+      <input type="checkbox" className="session-set-check" aria-label={`Complete ${label}`} checked={Boolean(set.completed)} onChange={event => {
+       const sets = changeSet({completed: event.target.checked});
+       if (event.target.checked && !warmup) restAfterCheck(sets, index);
+      }}/>
+     </label>}
+    </div>;
+   })}
+  </div>
+  <div className="session-exercise-actions"><button type="button" onClick={() => update(open,{sets:[...(item.sets ?? []),nextSet(item.sets)]})}>＋ Add set</button>{partnerIndex < 0 && <button type="button" onClick={event => openExerciseSearch(event.currentTarget, null, true)}>＋ Add superset</button>}{(item.rest_seconds ?? 90)>0 && <button type="button" className="session-rest-button" onClick={() => onRest(item.rest_seconds ?? 90)}>◷ Rest {formatRestDuration(item.rest_seconds ?? 90)}</button>}</div><DismissibleDetails suspended={showingProgress} className="session-note"><summary>{item.note ? 'Edit note' : 'Add note'}</summary><textarea aria-label={`${item.name} note`} placeholder="How did this exercise feel?" value={item.note ?? ''} onChange={e => update(open,{note:e.target.value})}/></DismissibleDetails></div></article>}
   {item && <nav className="session-step-controls" aria-label="Navigate exercises"><div><button type="button" disabled={open===0} onClick={() => navigate(open-1)}>‹ Previous</button><button type="button" className={progress(item).label === 'Completed' ? 'ready' : ''} onClick={event => { if (open === workout.exercises.length-1) openOverview(event.currentTarget, true); else navigate(open+1); }}>{open === workout.exercises.length-1 ? 'Review workout' : 'Next exercise ›'}</button></div></nav>}
   <button ref={addExerciseButton} type="button" className="session-add-exercise" onClick={event => openExerciseSearch(event.currentTarget, null)}>＋ Add exercise</button>
   {modalOpen && <div className="session-search-overlay"><button type="button" className="session-search-backdrop" aria-label={overview ? (review ? 'Dismiss workout review' : 'Dismiss exercise overview') : 'Close add exercise panel'} onClick={() => {setOverview(false);onCloseSearch();}}/><section ref={dialog} role="dialog" aria-modal="true" aria-label={overview ? (review ? 'Workout review' : 'Exercise overview') : supersetSearch ? 'Add superset exercise' : substituteIndex===null ? 'Add exercise' : 'Replace exercise'} className="session-search-panel"><header><div><h2>{overview ? (review ? 'Workout review' : 'Exercise overview') : supersetSearch ? 'Add superset exercise' : substituteIndex===null ? 'Add exercise' : 'Replace exercise'}</h2>{!overview && substituteIndex!==null && <p>Replace {workout.exercises[substituteIndex]?.name}</p>}</div><button type="button" aria-label={overview ? (review ? 'Close workout review' : 'Close exercise overview') : substituteIndex===null ? 'Close exercise search' : 'Cancel substitution'} onClick={() => {setOverview(false);onCloseSearch();}}>×</button></header>

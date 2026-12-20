@@ -2,7 +2,8 @@ import { activateAccount, accountKey, sessionGeneration, sessionIsCurrent } from
 import { useApplicationTheme } from '../shared/lib/theme';
 import { useBackAction } from '../shared/lib/backNavigation';
 import type { UserProfile } from '../features/auth/profile';
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
+import type { Item } from '../features/exercises/types';
 import type { Workout } from '../features/workout/types';
 import { storedWorkout, ACTIVE_WORKOUT_KEY, optimisticWorkoutFromRoutine, workoutSessionKey, workoutWriterId } from '../features/workout/session';
 import type { Page } from './types';
@@ -42,12 +43,31 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
         acknowledgedRevisions.current.set(key, source === 'reload' ? revision : Math.max(revision, previous));
     }, []);
     const [page, setPage] = useState<Page>(() => window.location.hash === '#health' ? 'health' : hasWorkoutLink() ? 'routines' : initialWorkout ? 'workout' : 'dashboard'), [dash, setDash] = useState<Dash | null>(null), [folders, setFolders] = useState<Folder[]>([]), [history, setHistory] = useState<Workout[]>([]), [historyLoaded, setHistoryLoaded] = useState(false), [active, setActive] = useState<Workout[]>([]), [calendarMonths, setCalendarMonths] = useState<Record<string, CalendarMonth>>({}), [loadErrors, setLoadErrors] = useState<Partial<Record<'dashboard' | 'folders' | 'history' | 'active' | 'calendar', string>>>({}), [workout, setWorkout] = useState<Workout | null>(null), [editing, setEditing] = useState(false);
+    const [workoutStats, setWorkoutStats] = useState<Item | null>(null);
+    const statsReturnPosition = useRef<{ trigger: HTMLButtonElement; scrollTop: number } | null>(null);
+    const navigateTo = useCallback((next: Page) => {
+        statsReturnPosition.current = null;
+        setWorkoutStats(null);
+        setPage(next);
+    }, []);
+    const returnToWorkout = () => { setWorkoutStats(null); setPage('workout'); };
+    useLayoutEffect(() => {
+        const position = statsReturnPosition.current;
+        if (!position) return;
+        const scroller = document.scrollingElement ?? document.documentElement;
+        if (page === 'stats' && workoutStats) scroller.scrollTop = 0;
+        else if (page === 'workout') {
+            statsReturnPosition.current = null;
+            scroller.scrollTop = position.scrollTop;
+            position.trigger.focus({ preventScroll: true });
+        }
+    }, [page, workoutStats]);
     const theme = useApplicationTheme();
     useEffect(() => {
-        const openLink = () => { if (window.location.hash === '#health') setPage('health'); else if (hasWorkoutLink()) setPage('routines'); };
+        const openLink = () => { if (window.location.hash === '#health') navigateTo('health'); else if (hasWorkoutLink()) navigateTo('routines'); };
         window.addEventListener('hashchange', openLink);
         return () => window.removeEventListener('hashchange', openLink);
-    }, []);
+    }, [navigateTo]);
     const optimisticWeights = useRef(new Map<string, number>());
     const pendingWorkoutStart = useRef<Promise<Workout> | null>(null);
     const [startError, setStartError] = useState('');
@@ -72,6 +92,12 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     };
     const loadFolders = async () => { try { setFolders(await api<Folder[]>('/folders')); setLoadError('folders', false); } catch { setLoadError('folders', true); } };
     const loadHistory = async () => { try { setHistory(await api<Workout[]>('/workouts')); setHistoryLoaded(true); setLoadError('history', false); } catch { setHistoryLoaded(true); setLoadError('history', true); } };
+    const openWorkoutStats = (exercise: Item, trigger: HTMLButtonElement) => {
+        statsReturnPosition.current = { trigger, scrollTop: (document.scrollingElement ?? document.documentElement).scrollTop };
+        setWorkoutStats(exercise);
+        setPage('stats');
+        if (loadErrors.history) void loadHistory();
+    };
     const loadActive = async () => {
         try {
             const items = (await api<Workout[]>('/workouts/active')).filter(item => !closedWorkouts.current.has(workoutSessionKey(item)));
@@ -116,8 +142,11 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     useEffect(() => {
         if (page === 'dashboard' && loadErrors.dashboard) void loadDashboard();
     }, [page]);
-    // Back returns to the Dashboard before it leaves the app.
-    useBackAction(page !== 'dashboard' || dashboardPage !== 0, () => { setDashboardPage(0); setPage('dashboard'); }, 'page');
+    useBackAction(page !== 'dashboard' || dashboardPage !== 0, () => {
+        if (workoutStats) { returnToWorkout(); return; }
+        setDashboardPage(0);
+        navigateTo('dashboard');
+    }, 'page');
     const accountSettings = useAccountSettings(page === 'settings' || page === 'dashboard');
     const coach = useCoachController(async operation => {
         if (operation === 'update_weekly_plan' || operation === 'create_training_program') {
@@ -222,6 +251,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     };
     const logFromDashboard = () => {
         setStartError('');
+        if (workoutStats) { returnToWorkout(); return; }
         if (resumableWorkout) { resumeWorkout(resumableWorkout); return; }
         setWorkout(null);
         setEditing(false);
@@ -279,7 +309,10 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
         await startDraft(() => api<Workout>('/workouts/draft', { method: 'POST', body: JSON.stringify(copy) }), copy);
     };
     const pageError = page === 'coach' || page === 'health' || page === 'settings' ? undefined : page === 'dashboard' ? loadErrors.dashboard : page === 'routines' ? loadErrors.folders : page === 'history' || page === 'stats' ? loadErrors.history : page === 'calendar' ? loadErrors.calendar : loadErrors.active || loadErrors.folders;
-    return <div className={`app ${theme.dark ? 'dark' : ''}`}><SavingIndicator/><Sidebar page={page} setPage={setPage} dark={theme.dark} setDark={theme.selectDefaultMode} coachActive={Object.values(coach.streaming).some(Boolean)} user={user} hasActiveSession={page !== 'workout' && Boolean(resumableWorkout)} logWorkout={logFromDashboard}/><main className="workspace">{(startError || pageError) && <div className="error" role="alert">{startError || pageError} {page === 'dashboard' && loadErrors.dashboard && <button onClick={() => void loadDashboard()}>Retry dashboard</button>}</div>}{page === 'dashboard' && <Dashboard dash={dash} history={history} historyLoaded={historyLoaded} calendar={calendarMonths[currentCalendarKey]} firstName={user.firstName} profilePicture={user.picture} log={() => void logFromDashboard()} openCalendar={() => setPage('calendar')} openHealth={() => setPage('health')} targetPage={dashboardPage} onPageChange={setDashboardPage} weightGoal={accountSettings.weightGoal} targetWeight={accountSettings.targetWeight} saveWeight={async (weight, recordedOn) => {
+    return <div className={`app ${theme.dark ? 'dark' : ''}`}><SavingIndicator/>
+        <Sidebar page={page} setPage={navigateTo} dark={theme.dark} setDark={theme.selectDefaultMode} coachActive={Object.values(coach.streaming).some(Boolean)} user={user} hasActiveSession={page !== 'workout' && Boolean(resumableWorkout)} logWorkout={logFromDashboard}/>
+        <main className="workspace">{(startError || pageError) && <div className="error" role="alert">{startError || pageError} {page === 'dashboard' && loadErrors.dashboard && <button onClick={() => void loadDashboard()}>Retry dashboard</button>}{page === 'stats' && loadErrors.history && <button onClick={() => void loadHistory()}>Retry history</button>}</div>}
+        {page === 'dashboard' && <Dashboard dash={dash} history={history} historyLoaded={historyLoaded} calendar={calendarMonths[currentCalendarKey]} firstName={user.firstName} profilePicture={user.picture} log={() => void logFromDashboard()} openCalendar={() => setPage('calendar')} openHealth={() => setPage('health')} targetPage={dashboardPage} onPageChange={setDashboardPage} weightGoal={accountSettings.weightGoal} targetWeight={accountSettings.targetWeight} saveWeight={async (weight, recordedOn) => {
         const date = recordedOn ?? today();
         if (optimisticWeights.current.has(date)) throw Error('This weigh-in is already saving.');
         const previousWeight = dash?.weight_series.find(entry => entry.recorded_on === date)?.weight;
@@ -299,5 +332,17 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
             }
             throw error;
         }
-    }}/>} {page === 'health' && <Health askCoach={async prompt => { const id = await coach.create(); setPage('coach'); await coach.send(prompt, id); }}/>} {page === 'coach' && <Coach coach={coach} folders={folders} plan={calendarMonths[currentCalendarKey]?.plan ?? null}/>} {page === 'routines' && <Routines folders={folders} refresh={refreshRoutines} start={start} note={() => undefined}/>} {page === 'calendar' && <Calendar folders={folders} history={history} months={calendarMonths} loadMonth={loadCalendar} onWorkoutSaved={refreshWorkoutData} start={start} repeatWorkout={repeatWorkout}/>} {page === 'workout' && draftCheck !== 'ready' && <p role="status">{draftCheck === 'checking' ? 'Verifying your saved workout…' : 'Could not verify your saved workout. Your local changes are still here.'} {draftCheck === 'failed' && <button onClick={() => { setDraftCheck('checking'); void loadActive(); }}>Retry verification</button>}</p>} {page === 'workout' && draftCheck === 'ready' && <WorkoutLogger acknowledgedRevision={workout?.id ? acknowledgedRevisions.current.get(workoutSessionKey(workout)) : undefined} onRevision={recordWorkoutRevision} workout={workout} folders={folders} active={active} start={start} startAdHoc={startEmpty} setWorkout={setWorkout} editing={editing} finish={finish} saveEdit={finish} cancel={cancelWorkout} pause={pauseWorkout}/>} {page === 'settings' && <Settings settings={accountSettings} theme={theme}/>} {page === 'stats' && <ExerciseStats history={history} historyLoaded={historyLoaded}/>} {page === 'history' && <History data={history} edit={entry => { setEditing(Boolean(entry.completed)); setWorkout(entry); setPage('workout'); }} refresh={loadHistory} note={() => undefined} repeat={repeatWorkout}/>}</main><MobileNavigation page={page} setPage={setPage} dashboardPage={dashboardPage} setDashboardPage={setDashboardPage} dark={theme.dark} setDark={theme.selectDefaultMode} logWorkout={() => void logFromDashboard()} hasActiveSession={page !== 'workout' && Boolean(resumableWorkout)}/></div>;
+    }}/>}
+        {page === 'health' && <Health askCoach={async prompt => { const id = await coach.create(); setPage('coach'); await coach.send(prompt, id); }}/>}
+        {page === 'coach' && <Coach coach={coach} folders={folders} plan={calendarMonths[currentCalendarKey]?.plan ?? null}/>}
+        {page === 'routines' && <Routines folders={folders} refresh={refreshRoutines} start={start} note={() => undefined}/>}
+        {page === 'calendar' && <Calendar folders={folders} history={history} months={calendarMonths} loadMonth={loadCalendar} onWorkoutSaved={refreshWorkoutData} start={start} repeatWorkout={repeatWorkout}/>}
+        {page === 'workout' && draftCheck !== 'ready' && <p role="status">{draftCheck === 'checking' ? 'Verifying your saved workout…' : 'Could not verify your saved workout. Your local changes are still here.'} {draftCheck === 'failed' && <button onClick={() => { setDraftCheck('checking'); void loadActive(); }}>Retry verification</button>}</p>}
+        {(page === 'workout' || (workoutStats && workout)) && draftCheck === 'ready' && <WorkoutLogger acknowledgedRevision={workout?.id ? acknowledgedRevisions.current.get(workoutSessionKey(workout)) : undefined} onRevision={recordWorkoutRevision} workout={workout} folders={folders} active={active} start={start} startAdHoc={startEmpty} setWorkout={setWorkout} editing={editing} finish={finish} saveEdit={finish} cancel={cancelWorkout} pause={pauseWorkout} showingProgress={page === 'stats'} onViewProgress={openWorkoutStats}/>}
+        {page === 'settings' && <Settings settings={accountSettings} theme={theme}/>}
+        {page === 'stats' && <ExerciseStats key={workoutStats ? 'workout' : 'stats'} history={history} historyLoaded={historyLoaded} initialExercise={workoutStats ?? undefined} onBackToWorkout={workoutStats ? returnToWorkout : undefined}/>}
+        {page === 'history' && <History data={history} edit={entry => { setEditing(Boolean(entry.completed)); setWorkout(entry); setPage('workout'); }} refresh={loadHistory} note={() => undefined} repeat={repeatWorkout}/>}
+        </main>
+        <MobileNavigation page={page} setPage={navigateTo} dashboardPage={dashboardPage} setDashboardPage={setDashboardPage} dark={theme.dark} setDark={theme.selectDefaultMode} logWorkout={() => void logFromDashboard()} hasActiveSession={page !== 'workout' && Boolean(resumableWorkout)}/>
+    </div>;
 }
