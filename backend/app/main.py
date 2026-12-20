@@ -27,11 +27,10 @@ def startup():
     """Check production settings, or bring the local SQLite database up to date, then refresh the exercise catalogue."""
     if config.APP_ENV == "production":
         config.check_production_origins()
-        if not getattr(app.state, "disable_catalogue_refresh", False):
-            catalogue.start_catalogue_refresh_background()
-        return
-    upgrade_local_database()
+    else:
+        upgrade_local_database()
     if not getattr(app.state, "disable_catalogue_refresh", False):
+        catalogue.ensure_calisthenics()
         catalogue.start_catalogue_refresh_background()
 
 

@@ -102,7 +102,7 @@ test('selects the nearest weigh-in when chart tap targets overlap', async ({ pag
 test('gives long routine exercise names space and returns focus on Escape', async ({ page }) => {
   const name = 'Long-name dumbbell shoulder exercise';
   const routine = { id: 3, folder_id: 2, name: 'Upper body', exercises: [{ exercise_id: 1, name, planned_sets: 3, target_reps_min: 8, target_reps_max: 12, rest_seconds: 90 }] };
-  await page.route('**/api/v1/folders', route => route.fulfill({ json: [{ id: 2, name: 'Strength', routines: [routine] }] }));
+  await page.route('**/api/v1/folders?include_unfiled=true', route => route.fulfill({ json: [{ id: 2, name: 'Strength', routines: [routine] }] }));
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Routines', exact: true }).click();
@@ -216,7 +216,7 @@ for (const layout of ['phone', 'desktop'] as const) {
     const added = { id: 2, name: 'Leg Press', equipment: 'Machine' };
     let confirmStart!: () => void;
     const start = new Promise<void>(resolve => { confirmStart = resolve; });
-    await page.route('**/api/v1/folders', route => route.fulfill({ json: [{ id: 2, name: 'Strength', routines: [routine] }] }));
+    await page.route('**/api/v1/folders?include_unfiled=true', route => route.fulfill({ json: [{ id: 2, name: 'Strength', routines: [routine] }] }));
     await page.route('**/api/v1/routines/3/start', async route => {
       await start;
       await route.fulfill({ json: { ...workout, started_at: '2026-11-22T12:37:00Z' } });
@@ -689,7 +689,7 @@ test('drags exercises into a new order in the workout overview and the day build
   const routine = { id: 3, folder_id: 2, name: 'Upper body', exercises: live.exercises.map(({ exercise_id, name }) => ({ exercise_id, name, planned_sets: 3, target_reps_min: 8, target_reps_max: 12, rest_seconds: 90 })) };
   await page.route('**/api/v1/workouts/active', route => route.fulfill({ json: [live] }));
   await page.route('**/api/v1/workouts/42', route => route.fulfill({ json: { ...live, ...route.request().postDataJSON() as object, revision: 2 } }));
-  await page.route('**/api/v1/folders', route => route.fulfill({ json: [{ id: 2, name: 'Strength', routines: [routine] }] }));
+  await page.route('**/api/v1/folders?include_unfiled=true', route => route.fulfill({ json: [{ id: 2, name: 'Strength', routines: [routine] }] }));
   await page.goto('/');
   await page.getByRole('button', { name: 'Resume', exact: true }).tap();
   await page.getByRole('button', { name: /Exercise 1 of 3/ }).tap();

@@ -96,6 +96,7 @@ class PublicModel(BaseModel):
 
 
 class Exercise(PublicModel):
+    tracking: str | None = None
     id: int
     name: str
     equipment: str
@@ -105,6 +106,7 @@ class Exercise(PublicModel):
 
 
 class RoutineExercise(PublicModel):
+    target_seconds: int | None = None
     exercise: Exercise
     planned_sets: int
     target_reps: int | None
@@ -128,7 +130,16 @@ class Folder(PublicModel):
     routines: list[Routine]
 
 
+class PublicAdjustment(BaseModel):
+    # Exclude free-form band descriptions from the public demo.
+    mode: Literal["bodyweight", "added", "assisted", "band"]
+    kg: float | None = None
+    seconds: int | None = None
+    body_kg: float | None = None
+
+
 class LoggedSet(PublicModel):
+    calisthenics: PublicAdjustment | None = None
     completed: bool = False
     is_warmup: bool = False
     set_type: str = "normal"
@@ -138,6 +149,7 @@ class LoggedSet(PublicModel):
 
 
 class LoggedExercise(PublicModel):
+    tracking: str | None = None
     cached_exercise_id: int | None
     name: str
     primary_muscle: str | None
@@ -300,7 +312,7 @@ def public_exercise(item):
 
 def public_routine(item):
     return Routine(id=item.id, name=item.name, folder_id=item.folder_id, exercises=[RoutineExercise(
-        exercise=public_exercise(e.exercise), planned_sets=e.planned_sets, target_reps=e.target_reps,
+        exercise=public_exercise(e.exercise), target_seconds=e.target_seconds, planned_sets=e.planned_sets, target_reps=e.target_reps,
         target_reps_min=e.target_reps_min or e.target_reps, target_reps_max=e.target_reps_max or e.target_reps,
         target_weight=e.target_weight, rest_seconds=e.rest_seconds, set_types=e.set_types or [],
     ) for e in item.exercises])
@@ -309,10 +321,10 @@ def public_routine(item):
 def public_workout(item):
     return Workout(id=item.id, name=item.name, performed_on=item.performed_on, tracks_set_completion=tracks_completion(item),
         duration_seconds=int((item.completed_at - item.started_at).total_seconds()) if item.completed_at and item.started_at else None,
-        exercises=[LoggedExercise(cached_exercise_id=e.cached_exercise_id, name=exercise_display_name(e.name),
+        exercises=[LoggedExercise(tracking=e.tracking, cached_exercise_id=e.cached_exercise_id, name=exercise_display_name(e.name),
             primary_muscle=canonical_muscle(e.primary_muscle), secondary_muscles=stored_secondary_muscles(e.secondary_muscles),
             muscle_group=e.muscle_group, rest_seconds=e.rest_seconds,
-            sets=[LoggedSet(weight=s.weight, reps=s.reps, exertion=s.exertion, completed=s.completed, is_warmup=s.is_warmup, set_type=s.set_type or "normal") for s in e.sets]) for e in item.exercises])
+            sets=[LoggedSet(calisthenics=s.calisthenics, weight=s.weight, reps=s.reps, exertion=s.exertion, completed=s.completed, is_warmup=s.is_warmup, set_type=s.set_type or "normal") for s in e.sets]) for e in item.exercises])
 
 
 @router.get("/folders", response_model=list[Folder])
@@ -425,7 +437,7 @@ def public_override(assignment, data, db):
         exercise = db.get(models.Exercise, e["exercise_id"])
         if exercise is None:
             continue
-        exercises.append(RoutineExercise(exercise=public_exercise(exercise), planned_sets=e["planned_sets"],
+        exercises.append(RoutineExercise(exercise=public_exercise(exercise), target_seconds=e.get("target_seconds"), planned_sets=e["planned_sets"],
             target_reps=e.get("target_reps"), target_reps_min=e.get("target_reps_min"),
             target_reps_max=e.get("target_reps_max"), target_weight=e.get("target_weight"), rest_seconds=e.get("rest_seconds", 90),
             set_types=e.get("set_types") or []))

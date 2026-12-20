@@ -64,14 +64,14 @@ it.each([
 ])('shows the added workout on the selected date $result', async ({ refreshFails }) => {
     vi.setSystemTime(new Date(2026, 10, 19, 12));
     const target = '2026-12-03';
-    const folders = [{ id: 1, name: 'Training', routines: [
-        { id: 1, name: 'Upper', exercises: [] },
-        { id: 2, name: 'Lower', exercises: [] },
-    ] }];
+    const folders = [
+        { id: 1, name: 'Training', routines: [{ id: 1, name: 'Upper', exercises: [] }] },
+        { id: null, name: 'Standalone workouts', routines: [{ id: 2, name: 'Lower', folder_id: null, exercises: [] }] },
+    ];
     let scheduled = false;
     let failNextRefresh = refreshFails;
     vi.mocked(api).mockImplementation(async path => {
-        if (path === '/folders') return folders;
+        if (path === '/folders?include_unfiled=true') return folders;
         if (path === `/calendar/${target}/workout`) {
             scheduled = true;
             return { saved: true };

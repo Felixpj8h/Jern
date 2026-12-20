@@ -23,7 +23,8 @@ router = APIRouter()
 def search_exercises(q: str = Query(""), related_to: Optional[int] = Query(None), db: Session = Depends(get_db)):
     # A select, unlike db.get, always applies the account's exercise scope.
     source = db.scalar(select(Exercise).where(Exercise.id == related_to)) if related_to is not None else None
-    return search_exercise_catalogue(db, q, limit=12, related_to=source)
+    limit = 30 if q.strip().lower() in ("bodyweight", "calisthenics") else 12
+    return search_exercise_catalogue(db, q, limit=limit, related_to=source)
 
 
 @router.post("/api/v1/exercises/custom", response_model=ExerciseOut)

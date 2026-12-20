@@ -17,12 +17,30 @@ from sqlalchemy.orm import Session
 from .. import database
 from ..models import Exercise
 from ..serializers import exercise_out
+from .calisthenics import BY_NAME, MOVEMENTS, key
 from .muscles import EXERCISE_OVERRIDES, PUSHDOWN_NAME, PUSHDOWN_NAMES, _PUSHDOWN_SHORT_NAMES, canonical_muscle, exercise_display_name, group_for
 
 
 LOGGER = logging.getLogger(__name__)
 CATALOGUE_REFRESH_LOCK = threading.Lock()
 CATALOGUE_REFRESH_THREAD: threading.Thread | None = None
+
+
+def ensure_calisthenics():
+    """Fill gaps in the shared cache even when Wger is offline."""
+    with database.SessionLocal() as db:
+        names = db.scalars(select(Exercise.name).where(Exercise.owner_email.is_(None)))
+        present = {BY_NAME.get(key(name)) for name in names}
+        for movement in MOVEMENTS:
+            if movement in present:
+                continue
+            statement = database.dialect_insert(db)(Exercise).values(
+                wger_id=f"jern:{key(movement.name)}", name=movement.name, equipment=movement.equipment,
+                primary_muscle=movement.primary, secondary_muscles=movement.secondary,
+                muscle_group=group_for(movement.primary), muscle_data_synced=True,
+            ).on_conflict_do_nothing(index_elements=["wger_id"])
+            db.execute(statement)
+        db.commit()
 
 
 def store_exercise(db: Session, name: str, equipment: str = "Bodyweight", muscle: Optional[str] = None, secondary_muscles: list[str] = [], wger_id: Optional[str] = None, aliases: str = "") -> Exercise:
@@ -56,12 +74,25 @@ def search_exercise_catalogue(db: Session, query: str, limit: int, related_to: O
         word_matches = and_(*(or_(Exercise.name.ilike(f"%{word}%"), Exercise.search_aliases.ilike(f"%{word}%")) for word in words))
         if any(all(word in name for word in words) for name in PUSHDOWN_NAMES):
             word_matches = or_(word_matches, func.lower(func.trim(Exercise.name)).in_(PUSHDOWN_NAMES))
+        # Match spelling variants and aliases against existing catalogue rows too.
+        term = key(query)
+        related = {movement for alias, movement in BY_NAME.items() if term and term in alias}
+        if term in ("calisthenic", "bodyweight"):
+            related = set(MOVEMENTS)
+        if related:
+            compact = func.lower(Exercise.name)
+            for separator in (" ", "-", "|"):
+                compact = func.replace(compact, separator, "")
+            names = [alias + suffix for alias, movement in BY_NAME.items() if movement in related for suffix in ("", "s")]
+            word_matches = or_(word_matches, compact.in_(names))
         statement = statement.where(word_matches)
     normalized = " ".join(words)
     def relevance(exercise: Exercise):
         name = exercise_display_name(exercise.name).lower()
+        if normalized in ("bodyweight", "calisthenics") and key(name) in BY_NAME: return (0, len(name))
         if name == PUSHDOWN_NAME.lower() and normalized in PUSHDOWN_NAMES: return (0, len(name))
         aliases = exercise.search_aliases.lower()
+        if key(normalized) in BY_NAME and BY_NAME.get(key(name)) == BY_NAME[key(normalized)]: return (0, len(name))
         if name == normalized: return (0, len(name))
         if name.startswith(normalized): return (1, len(name))
         if normalized in name: return (2, len(name))
@@ -79,6 +110,12 @@ def search_exercise_catalogue(db: Session, query: str, limit: int, related_to: O
         text = relevance(exercise)
         return (text[0] != 0, relation(exercise), *text)
     matches = list(db.scalars(statement))
+    # Keep earlier IDs selectable when a later refresh downloads the same movement.
+    distinct = {}
+    for item in sorted(matches, key=lambda entry: entry.id):
+        movement = BY_NAME.get(key(item.name)) if item.owner_email is None else None
+        distinct.setdefault(movement or item.id, item)
+    matches = list(distinct.values())
     matched_pushdowns = [item for item in matches if exercise_display_name(item.name) == PUSHDOWN_NAME]
     if matched_pushdowns:
         representative = next(iter(pushdown_exercises(db)), matched_pushdowns[0])
@@ -90,7 +127,7 @@ def search_exercise_catalogue(db: Session, query: str, limit: int, related_to: O
 
 
 def sync_wger_catalogue(db: Session):
-    cached_count = len(list(db.scalars(select(Exercise.id).where(Exercise.wger_id.is_not(None)))))
+    cached_count = len(list(db.scalars(select(Exercise.id).where(Exercise.wger_id.is_not(None), ~Exercise.wger_id.startswith("jern:")))))
     needs_muscle_refresh = db.scalar(select(Exercise.id).where(Exercise.wger_id.is_not(None), Exercise.muscle_data_synced == False).limit(1)) is not None
     if cached_count >= 800 and not needs_muscle_refresh:
         return

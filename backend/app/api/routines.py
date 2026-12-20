@@ -10,9 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..domain.calisthenics import set_load, tracking_for, weigh_in
 from ..domain.routines import clear_routine_schedule, import_routine_copy, populate_routine
 from ..models import CalendarAssignment, Exercise, Routine, RoutineFolder, Workout, WorkoutExercise, WorkoutSet
-from ..schemas import FolderIn, RoutineIn, SharedFolderImportIn, SharedWorkoutImportIn
+from ..schemas import CalisthenicsIn, FolderIn, RoutineIn, SharedFolderImportIn, SharedWorkoutImportIn
 from ..serializers import routine_out, saved_response, workout_out
 from .dependencies import request_today
 
@@ -40,9 +41,14 @@ def delete_folder(folder_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/api/v1/folders")
-def list_folders(db: Session = Depends(get_db)):
+def list_folders(include_unfiled: bool = False, db: Session = Depends(get_db)):
     folders = db.scalars(select(RoutineFolder)).all()
-    return [{"id": f.id, "name": f.name, "routines": [routine_out(r) for r in f.routines]} for f in folders]
+    result = [{"id": f.id, "name": f.name, "routines": [routine_out(r) for r in f.routines]} for f in folders]
+    if include_unfiled:
+        unfiled = db.scalars(select(Routine).where(Routine.folder_id.is_(None)).order_by(Routine.id)).all()
+        if unfiled:
+            result.insert(0, {"id": None, "name": "Standalone workouts", "routines": [routine_out(r) for r in unfiled]})
+    return result
 
 
 @router.post("/api/v1/routines/import")
@@ -102,10 +108,24 @@ def start_routine(routine_id: int, day: Optional[date] = None, db: Session = Dep
     if any(item.exercise is None for item in routine.exercises):
         raise HTTPException(409, "Open this workout day and save it to remove unavailable exercises before starting.")
     workout = Workout(routine_id=routine.id, name=routine.name, performed_on=day or today, started_at=datetime.utcnow())
+    workout.body_weight = weigh_in(db, workout.performed_on)
     for pos, item in enumerate(routine.exercises):
         workout_exercise = WorkoutExercise(cached_exercise_id=item.exercise.id, name=item.exercise.name, primary_muscle=item.exercise.primary_muscle, secondary_muscles=item.exercise.secondary_muscles, muscle_group=item.exercise.muscle_group, position=pos, rest_seconds=item.rest_seconds,
             target_reps_min=item.target_reps_min or item.target_reps, target_reps_max=item.target_reps_max or item.target_reps)
         set_types = item.set_types or []
-        workout_exercise.sets = [WorkoutSet(position=i, weight=item.target_weight or 0, reps=item.target_reps_min or item.target_reps or 0, set_type=set_types[i] if i < len(set_types) else "normal") for i in range(item.planned_sets)]
+        tracking = tracking_for(item.exercise.name)
+        workout_exercise.tracking = tracking
+        weight, details = item.target_weight or 0, None
+        reps = item.target_reps_min or item.target_reps or 0
+        if tracking:
+            details_in = CalisthenicsIn(mode="added" if weight else "bodyweight", kg=weight, seconds=item.target_seconds or 30)
+            weight, details = set_load(tracking, workout.body_weight, details_in)
+            if tracking == "hold":
+                reps = 0
+        workout_exercise.sets = [
+            WorkoutSet(position=i, weight=weight, reps=reps, calisthenics=details,
+                       set_type=set_types[i] if i < len(set_types) else "normal")
+            for i in range(item.planned_sets)
+        ]
         workout.exercises.append(workout_exercise)
     db.add(workout); db.commit(); return saved_response(workout_out(workout))

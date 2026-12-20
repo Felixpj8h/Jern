@@ -1,3 +1,5 @@
+import { formatBodyweightSet, type Adjustment } from '../workout/calisthenics';
+
 /**
  * How a working set is performed. Warm-ups are marked separately with is_warmup.
  * - amrap: as many reps as possible.
@@ -34,7 +36,8 @@ export function compactSetTypes(types: SetType[] | undefined, count: number): Se
 }
 
 /** A short text for a logged set, such as "60 kg × 8 (AMRAP)". */
-export const formatLoggedSet = (set: { weight: number; reps: number; set_type?: SetType | null; is_warmup?: boolean }) => {
+export const formatLoggedSet = (set: { calisthenics?: Adjustment; weight: number; reps: number; set_type?: SetType | null; is_warmup?: boolean }) => {
     const tag = setTypeTag(setTypeOf(set));
-    return `${set.weight} kg × ${set.reps}${tag ? ` (${tag})` : ''}`;
+    const text = set.calisthenics ? formatBodyweightSet(set.calisthenics, set.reps) : `${set.weight} kg × ${set.reps}`;
+    return `${text}${tag ? ` (${tag})` : ''}`;
 };

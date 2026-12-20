@@ -47,5 +47,5 @@ export function prefillFromLastSession(sets: LoggedSet[], previous: PreviousSet[
 /** A new set copies the weight and reps of the set above it, or of the main set before a drop set. */
 export function nextSet(sets: LoggedSet[] = []): LoggedSet {
     const last = sets.findLast(set => setTypeOf(set) !== 'drop') ?? sets.at(-1);
-    return { weight: last?.weight ?? 0, reps: last?.reps ?? 0, completed: false };
+    return { ...(last?.calisthenics ? { calisthenics: last.calisthenics } : {}), weight: last?.weight ?? 0, reps: last?.reps ?? 0, completed: false };
 }

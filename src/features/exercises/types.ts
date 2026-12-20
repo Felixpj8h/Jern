@@ -1,8 +1,10 @@
 
 
+import type { Adjustment, Tracking } from '../workout/calisthenics';
 import type { SetType } from './setTypes';
 
 export type Exercise = {
+    tracking?: Tracking | null;
     id: number;
     name: string;
     equipment: string;
@@ -12,6 +14,8 @@ export type Exercise = {
 };
 
 export type Item = {
+    tracking?: Tracking | null;
+    target_seconds?: number | null;
     exercise_id?: number;
     cached_exercise_id?: number;
     exercise?: Exercise;
@@ -38,6 +42,7 @@ export type Item = {
         muscle_group?: string | null;
     };
     sets?: {
+        calisthenics?: Adjustment;
         completed?: boolean;
         is_warmup?: boolean;
         set_type?: SetType;
@@ -47,4 +52,4 @@ export type Item = {
     }[];
 };
 
-export type ExerciseProgress = { exercise: Exercise; sessions: { workout_id: number; performed_on: string; workout_name: string; sets: { weight: number; reps: number; exertion?: number | null; set_type?: SetType }[]; volume: number; best_weight: number; estimated_1rm: number }[]; personal_best_weight: number; personal_best_1rm: number };
+export type ExerciseProgress = { exercise: Exercise; sessions: { workout_id: number; performed_on: string; workout_name: string; sets: { calisthenics?: Adjustment; weight: number; reps: number; exertion?: number | null; set_type?: SetType }[]; volume: number; best_weight: number; estimated_1rm: number }[]; personal_best_weight: number; personal_best_1rm: number };

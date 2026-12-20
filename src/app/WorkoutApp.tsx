@@ -5,10 +5,11 @@ import type { UserProfile } from '../features/auth/profile';
 import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import type { Item } from '../features/exercises/types';
 import type { Workout } from '../features/workout/types';
+import { withBodyWeight } from '../features/workout/calisthenics';
 import { storedWorkout, ACTIVE_WORKOUT_KEY, optimisticWorkoutFromRoutine, workoutSessionKey, workoutWriterId } from '../features/workout/session';
 import type { Page } from './types';
 import type { Dash, SavedWeight } from '../features/dashboard/types';
-import type { Folder, Routine } from '../features/routines/types';
+import type { RoutineGroup, Routine } from '../features/routines/types';
 import type { CalendarMonth } from '../features/calendar/types';
 import { withOptimisticWeights, withSavedWeight } from '../features/dashboard/bodyweight/weights';
 import { api } from '../shared/api/client';
@@ -42,7 +43,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
         const previous = acknowledgedRevisions.current.get(key) ?? 0;
         acknowledgedRevisions.current.set(key, source === 'reload' ? revision : Math.max(revision, previous));
     }, []);
-    const [page, setPage] = useState<Page>(() => window.location.hash === '#health' ? 'health' : hasWorkoutLink() ? 'routines' : initialWorkout ? 'workout' : 'dashboard'), [dash, setDash] = useState<Dash | null>(null), [folders, setFolders] = useState<Folder[]>([]), [history, setHistory] = useState<Workout[]>([]), [historyLoaded, setHistoryLoaded] = useState(false), [active, setActive] = useState<Workout[]>([]), [calendarMonths, setCalendarMonths] = useState<Record<string, CalendarMonth>>({}), [loadErrors, setLoadErrors] = useState<Partial<Record<'dashboard' | 'folders' | 'history' | 'active' | 'calendar', string>>>({}), [workout, setWorkout] = useState<Workout | null>(null), [editing, setEditing] = useState(false);
+    const [page, setPage] = useState<Page>(() => window.location.hash === '#health' ? 'health' : hasWorkoutLink() ? 'routines' : initialWorkout ? 'workout' : 'dashboard'), [dash, setDash] = useState<Dash | null>(null), [folders, setFolders] = useState<RoutineGroup[]>([]), [history, setHistory] = useState<Workout[]>([]), [historyLoaded, setHistoryLoaded] = useState(false), [active, setActive] = useState<Workout[]>([]), [calendarMonths, setCalendarMonths] = useState<Record<string, CalendarMonth>>({}), [loadErrors, setLoadErrors] = useState<Partial<Record<'dashboard' | 'folders' | 'history' | 'active' | 'calendar', string>>>({}), [workout, setWorkout] = useState<Workout | null>(null), [editing, setEditing] = useState(false);
     const [workoutStats, setWorkoutStats] = useState<Item | null>(null);
     const statsReturnPosition = useRef<{ trigger: HTMLButtonElement; scrollTop: number } | null>(null);
     const navigateTo = useCallback((next: Page) => {
@@ -90,7 +91,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
             setLoadError('dashboard', false);
         } catch { if (request === dashboardRequest.current) setLoadError('dashboard', true); }
     };
-    const loadFolders = async () => { try { setFolders(await api<Folder[]>('/folders')); setLoadError('folders', false); } catch { setLoadError('folders', true); } };
+    const loadFolders = async () => { try { setFolders(await api<RoutineGroup[]>('/folders?include_unfiled=true')); setLoadError('folders', false); } catch { setLoadError('folders', true); } };
     const loadHistory = async () => { try { setHistory(await api<Workout[]>('/workouts')); setHistoryLoaded(true); setLoadError('history', false); } catch { setHistoryLoaded(true); setLoadError('history', true); } };
     const openWorkoutStats = (exercise: Item, trigger: HTMLButtonElement) => {
         statsReturnPosition.current = { trigger, scrollTop: (document.scrollingElement ?? document.documentElement).scrollTop };
@@ -209,7 +210,8 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
         setStartError('');
         const startedAt = provisional.started_at;
         const isProvisional = (entry: Workout | null) => Boolean(entry && !entry.id && entry.started_at === startedAt);
-        setWorkout(provisional);
+        const reading = dash?.weight_series.findLast(entry => entry.recorded_on <= provisional.performed_on);
+        setWorkout(withBodyWeight(provisional, reading?.weight));
         setEditing(false);
         setPage('workout');
         const request = create();
@@ -223,9 +225,9 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
             closedWorkouts.current.delete(key);
             setStartError('');
             setActive(current => [draft, ...current.filter(entry => entry.id !== draft.id)]);
-            setWorkout(current => isProvisional(current) && current ? {
+            setWorkout(current => isProvisional(current) && current ? withBodyWeight({
                 ...current, id: draft.id, routine_id: draft.routine_id, revision: draft.revision, started_at: draft.started_at,
-            } : current);
+            }, draft.body_weight) : current);
         } catch (error) {
             if (!sessionIsCurrent(generation.current)) return;
             setWorkout(current => isProvisional(current) ? null : current);
@@ -259,7 +261,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     };
     const pauseWorkout = async (entry: Workout) => {
         const started = entry.id ? null : await pendingWorkoutStart.current;
-        const persisted = started ? { ...entry, id: started.id, revision: started.revision, started_at: started.started_at } : entry;
+        const persisted = started ? withBodyWeight({ ...entry, id: started.id, revision: started.revision, started_at: started.started_at }, started.body_weight) : entry;
         if (!persisted.id) throw new Error('The session has not started yet');
         localStorage.setItem(accountKey(ACTIVE_WORKOUT_KEY), JSON.stringify(persisted));
         const saved = await api<Workout>(`/workouts/${persisted.id}`, { method: 'PATCH', body: JSON.stringify({ ...persisted, writer_id: workoutWriterId() }) });
@@ -273,7 +275,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
     const finish = async (entry: Workout) => {
         const wasEditing = editing;
         const started = entry.id ? null : await pendingWorkoutStart.current;
-        const persistedEntry = started ? { ...entry, id: started.id, revision: started.revision, started_at: started.started_at } : entry;
+        const persistedEntry = started ? withBodyWeight({ ...entry, id: started.id, revision: started.revision, started_at: started.started_at }, started.body_weight) : entry;
         if (!persistedEntry.id) throw new Error('The session has not started yet');
         await api(`/workouts/${persistedEntry.id}`, { method: wasEditing ? 'PATCH' : 'PUT', body: JSON.stringify({ ...persistedEntry, tracks_set_completion: !wasEditing || persistedEntry.tracks_set_completion, writer_id: workoutWriterId(), intent: wasEditing ? "edit" : "draft" }) });
         closedWorkouts.current.add(workoutSessionKey(persistedEntry));
@@ -304,7 +306,7 @@ export function WorkoutApp({ user }: { user: UserProfile }) {
         if (matchingRoutine) { await start(matchingRoutine); return; }
         const copy: Workout = {
             name: previous.name, performed_on: today(), started_at: new Date().toISOString(),
-            exercises: previous.exercises.map(exercise => ({ ...exercise, sets: (exercise.sets ?? []).map(set => ({ ...set, completed: false })) })),
+            exercises: previous.exercises.map(exercise => ({ ...exercise, tracking: exercise.tracking ?? exercise.repeat_tracking, sets: (exercise.sets ?? []).map(set => ({ ...set, completed: false })) })),
         };
         await startDraft(() => api<Workout>('/workouts/draft', { method: 'POST', body: JSON.stringify(copy) }), copy);
     };

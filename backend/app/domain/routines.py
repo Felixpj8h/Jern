@@ -20,7 +20,7 @@ def populate_routine(routine: Routine, payload: RoutineIn, db: Session):
         if not db.get(Exercise, choice.exercise_id): raise HTTPException(404, "Exercise not found")
         if choice.target_reps_min and choice.target_reps_max and choice.target_reps_min > choice.target_reps_max:
             raise HTTPException(422, "Minimum reps cannot be greater than maximum reps")
-        routine.exercises.append(RoutineExercise(exercise_id=choice.exercise_id, position=pos, planned_sets=choice.planned_sets, target_reps=choice.target_reps_min or choice.target_reps, target_reps_min=choice.target_reps_min or choice.target_reps, target_reps_max=choice.target_reps_max or choice.target_reps, target_weight=choice.target_weight, rest_seconds=choice.rest_seconds, set_types=choice.set_types or None))
+        routine.exercises.append(RoutineExercise(exercise_id=choice.exercise_id, position=pos, target_seconds=choice.target_seconds, planned_sets=choice.planned_sets, target_reps=choice.target_reps_min or choice.target_reps, target_reps_min=choice.target_reps_min or choice.target_reps, target_reps_max=choice.target_reps_max or choice.target_reps, target_weight=choice.target_weight, rest_seconds=choice.rest_seconds, set_types=choice.set_types or None))
 
 
 def import_routine_copy(payload: SharedWorkoutImportIn, db: Session):

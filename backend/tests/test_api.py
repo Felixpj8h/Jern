@@ -79,6 +79,83 @@ def reset_db():
         db.commit()
 
 
+def test_calisthenics_use_dated_weight_and_preserve_adjustments_and_holds():
+    reset_db()
+    catalogue.ensure_calisthenics()
+    catalogue.ensure_calisthenics()
+    def search(query):
+        return client.get("/api/v1/exercises", params={"q": query}).json()[0]
+
+    assert len(client.get("/api/v1/exercises?q=calisthenics").json()) == 17
+    pull = search("pullup")
+    assert pull["tracking"] == "full" and search("pull ups")["id"] == pull["id"]
+    assert search("ring pushup")["id"] != search("pushup")["id"]
+    assert search("pushup")["tracking"] == "partial"
+    plank = search("plank")
+    assert plank["tracking"] == "hold"
+    for day, weight in [("2026-12-10", 78), ("2026-12-12", 80)]:
+        client.post("/api/v1/bodyweight", json={"recorded_on": day, "weight": weight})
+    routine = client.post("/api/v1/routines", json={"name": "Bars", "exercises": [
+        {"exercise_id": pull["id"], "planned_sets": 4, "target_reps": 8},
+        {"exercise_id": plank["id"], "planned_sets": 1, "target_seconds": 120},
+    ]}).json()
+    path = f"/api/v1/routines/{routine['id']}/start"
+    draft = client.post(path + "?day=2026-12-11").json()
+    assert draft["body_weight"] == 78
+    pulls, holds = draft["exercises"]
+    assert pulls["sets"][0]["weight"] == 78
+    assert holds["sets"][0]["calisthenics"]["seconds"] == 120
+    assert holds["sets"][0]["reps"] == 0
+    pulls["sets"][1]["calisthenics"] = {"mode": "added", "kg": 10}
+    pulls["sets"][2]["calisthenics"] = {"mode": "assisted", "kg": 15}
+    pulls["sets"][3]["calisthenics"] = {"mode": "band", "band": "Green"}
+    for entry in pulls["sets"] + holds["sets"]:
+        entry["completed"] = True
+    client.post("/api/v1/bodyweight", json={"recorded_on": "2026-12-11", "weight": 90})
+    saved = client.put(f"/api/v1/workouts/{draft['id']}", json=draft).json()
+    assert [entry["weight"] for entry in saved["exercises"][0]["sets"]] == [78, 88, 63, 0]
+    progress = client.get(f"/api/v1/exercises/{pull['id']}/progress").json()["sessions"][0]
+    assert progress["volume"] == (78 + 88 + 63) * 8
+    assert progress["estimated_1rm"] == 0
+    assert progress["sets"][3]["calisthenics"]["band"] == "Green"
+    earlier = client.post(path + "?day=2026-12-09").json()
+    assert earlier["body_weight"] is None
+    assert earlier["exercises"][0]["sets"][0]["weight"] == 0
+
+
+def test_long_muscle_display_labels_round_trip_through_workout_saves():
+    reset_db()
+    secondary = ["Obliquus externus abdominis", "Serratus anterior", "Spinal erectors"]
+    with database.SessionLocal() as db:
+        bench = db.scalar(select(models.Exercise).where(models.Exercise.name == "Bench press"))
+        bench.secondary_muscles = "|".join(secondary)
+        bench_id = bench.id
+        db.commit()
+
+    draft = client.post("/api/v1/workouts/draft", json={"exercises": [
+        {"exercise_id": bench_id, "sets": [{"weight": 65, "reps": 8}]},
+        {"name": "Accessory", "primary_muscle": "Lats", "secondary_muscles": secondary},
+    ]}).json()
+    path = f"/api/v1/workouts/{draft['id']}"
+    labels = [exercise["primary_muscle"] for exercise in draft["exercises"]]
+    assert all(len(label) > 80 for label in labels)
+
+    draft["exercises"][0]["sets"][0]["completed"] = True
+    autosave = client.patch(path, json=draft)
+    assert autosave.status_code == 200, autosave.text
+
+    finished = client.put(path, json=autosave.json())
+    assert finished.status_code == 200, finished.text
+    saved = finished.json()
+    assert saved["completed"] is True
+    assert saved["exercises"][0]["sets"][0]["completed"] is True
+    assert [exercise["primary_muscle"] for exercise in saved["exercises"]] == labels
+    assert [exercise["secondary_muscles"] for exercise in saved["exercises"]] == [secondary, secondary]
+
+    invalid = {"exercises": [{"name": "Accessory", "primary_muscle": "x" * 81}]}
+    assert client.post("/api/v1/workouts/draft", json=invalid).status_code == 422
+
+
 def test_workout_substitution_snapshot_survives_resume_and_is_removed_on_finish():
     reset_db()
     bench_id = client.get("/api/v1/exercises", params={"q": "Bench press"}).json()[0]["id"]
@@ -785,12 +862,14 @@ def test_personal_data_is_isolated_between_allowlisted_users():
     reset_db()
     app.state.test_user_email = "alice@example.com"
     folder = client.post("/api/v1/folders", json={"name": "Alice"}).json()
+    assert client.post("/api/v1/routines", json={"name": "Private standalone workout"}).status_code == 200
     conversation = client.post("/api/v1/ai/conversations", json={"title": "Private"}).json()
     client.post("/api/v1/bodyweight", json={"recorded_on": str(date.today()), "weight": 70})
 
     app.state.test_user_email = "bob@example.com"
     try:
         assert client.get("/api/v1/folders").json() == []
+        assert client.get("/api/v1/folders?include_unfiled=true").json() == []
         assert client.get("/api/v1/bodyweight").json() == []
         assert client.get("/api/v1/ai/conversations").json() == []
         assert client.delete(f"/api/v1/folders/{folder['id']}").status_code == 404
@@ -810,22 +889,43 @@ def test_request_size_and_rate_limit_responses_include_expected_metadata(monkeyp
     assert limited.headers["Retry-After"] == "17"
 
 
-def test_ai_routine_proposal_requires_confirmation():
+@pytest.mark.parametrize("operation", ["create", "update"])
+def test_confirmed_ai_routine_without_folder_can_be_found_and_started(operation):
     reset_db()
     from app.tools import execute_tool
     conversation = client.post("/api/v1/ai/conversations", json={"title": "Plan changes"}).json()
     exercise = client.get("/api/v1/exercises").json()[0]
-    result = execute_tool("propose_create_routine", {"routine": {"name": "AI Push", "exercises": [{"exercise_id": exercise["id"], "planned_sets": 3, "target_reps_min": 8, "target_reps_max": 12, "rest_seconds": 90}]}, "summary": "Create a push routine"}, conversation["id"], None, "test@example.com")
+    folder = client.post("/api/v1/folders", json={"name": "Training"}).json()
+    args = {"routine": {"name": "AI Push", "exercises": [
+        {"exercise_id": exercise["id"], "planned_sets": 3, "target_reps_min": 8, "target_reps_max": 12, "rest_seconds": 90},
+    ]}, "summary": "Save a push routine"}
+    if operation == "update":
+        original = client.post("/api/v1/routines", json={"name": "Original", "exercises": args["routine"]["exercises"]}).json()
+        args["routine_id"] = original["id"]
+    result = execute_tool(f"propose_{operation}_routine", args, conversation["id"], None, "test@example.com")
     assert result["status"] == "pending"
     detail = client.get(f"/api/v1/ai/conversations/{conversation['id']}").json()
     assert detail["proposals"][0]["exercise_names_by_id"][str(exercise["id"])] == exercise["name"]
-    assert all(routine["name"] != "AI Push" for folder in client.get("/api/v1/folders").json() for routine in folder["routines"])
+    folders_url = "/api/v1/folders?include_unfiled=true"
+    assert all(routine["name"] != "AI Push" for group in client.get(folders_url).json() for routine in group["routines"])
     applied = client.post(f"/api/v1/ai/proposals/{result['proposal_id']}/confirm")
     assert applied.status_code == 200
     assert applied.json()["status"] == "applied"
     assert client.post(f"/api/v1/ai/proposals/{result['proposal_id']}/confirm").status_code == 200
-    with database.SessionLocal() as db:
-        assert db.scalar(select(models.Routine).where(models.Routine.name == "AI Push")) is not None
+    standalone, training = client.get(folders_url).json()
+    assert training["id"] == folder["id"]
+    assert standalone["id"] is None
+    routine, = standalone["routines"]
+    assert routine["name"] == "AI Push"
+    assert routine["folder_id"] is None
+    if operation == "update":
+        assert routine["id"] == original["id"]
+    assert client.get("/api/v1/folders").json() == [training]
+    workout = client.post(f"/api/v1/routines/{routine['id']}/start")
+    assert workout.status_code == 200
+    assert workout.json()["routine_id"] == routine["id"]
+    assert workout.json()["exercises"][0]["name"] == exercise["name"]
+    assert len(workout.json()["exercises"][0]["sets"]) == 3
 
 
 def test_ai_reject_and_stale_routine_proposal():

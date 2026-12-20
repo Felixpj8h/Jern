@@ -1,7 +1,13 @@
 # Changelog
 
+## 21 December 2026
+
+- Fix workout autosave and finishing when an exercise has a long muscle label. This fix is local.
+
 ## 20 December 2026
 
+- Show saved Coach workouts without a folder under Standalone workouts so they can be started from Log workout. This fix is local.
+- Log calisthenics with automatic body weight, added weight, assistance and timed holds. Track rep and hold records. This change is local.
 - Choose a type for each working set in the workout day builder. This change is local.
 - Use Edit exercise to remove sets in place with row-level × buttons. This change is local.
 - Set a weight increment per exercise so workout suggestions match the available equipment. The setting is saved on this device.

@@ -2,12 +2,12 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../shared/api/client';
 import { useBackAction } from '../../shared/lib/backNavigation';
 import { useModalFocus } from '../../shared/ui/useModalFocus';
-import type { Folder } from '../routines/types';
+import type { RoutineGroup } from '../routines/types';
 import type { LoadCalendarMonth } from './types';
 
 export function ScheduleWorkoutDialog({ date, folders, initialRoutine, loadMonth, close }: {
     date: string;
-    folders: Folder[];
+    folders: RoutineGroup[];
     initialRoutine: string;
     loadMonth: LoadCalendarMonth;
     close: () => void;
@@ -57,7 +57,7 @@ export function ScheduleWorkoutDialog({ date, folders, initialRoutine, loadMonth
                 Workout
                 <select data-initial-focus value={routineAvailable ? routineId : ''} disabled={busy || saved} onChange={event => { setRoutineId(event.target.value); setError(''); }}>
                     <option value="" disabled>Choose a workout</option>
-                    {groups.map(folder => <optgroup key={folder.id} label={folder.name}>
+                    {groups.map(folder => <optgroup key={folder.id ?? 'unfiled'} label={folder.name}>
                         {folder.routines.map(routine => <option key={routine.id} value={routine.id}>{routine.name}</option>)}
                     </optgroup>)}
                 </select>

@@ -6,8 +6,9 @@ from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 from ..models import Exercise, Workout, WorkoutExercise, WorkoutSet
-from ..schemas import WorkoutDraftIn, WorkoutIn
-from .muscles import canonical_muscle, group_for, stored_secondary_muscles
+from ..schemas import CalisthenicsIn, WorkoutDraftIn, WorkoutIn
+from .calisthenics import set_load, weigh_in
+from .muscles import group_for, stored_secondary_muscles
 
 
 def tracks_completion(workout: Workout) -> bool:
@@ -20,17 +21,29 @@ def training_sets(exercise: WorkoutExercise, checked_only: bool) -> list[Workout
 
 
 def populate_workout(workout: Workout, payload: WorkoutIn | WorkoutDraftIn, db: Session):
+    if workout.id is None or workout.performed_on != payload.performed_on:
+        workout.body_weight = weigh_in(db, payload.performed_on)
     workout.tracks_set_completion = tracks_completion(workout) or any(entry.completed for exercise in payload.exercises for entry in exercise.sets)
     workout.name, workout.performed_on, workout.note = payload.name, payload.performed_on, payload.note; workout.exercises.clear()
     for pos, item in enumerate(payload.exercises):
         cached = db.get(Exercise, item.exercise_id) if item.exercise_id else None
         if item.exercise_id and not cached: raise HTTPException(404, "Exercise not found")
-        primary = cached.primary_muscle if cached else canonical_muscle(item.primary_muscle)
+        primary = cached.primary_muscle if cached else (item.primary_muscle or "")
         secondary = cached.secondary_muscles if cached else "|".join(stored_secondary_muscles("|".join(item.secondary_muscles)))
         wex = WorkoutExercise(cached_exercise_id=cached.id if cached else None, name=cached.name if cached else (item.name or "Exercise"), primary_muscle=primary, secondary_muscles=secondary, muscle_group=cached.muscle_group if cached else (item.muscle_group or group_for(primary)), position=pos, note=item.note, rest_seconds=item.rest_seconds, superset_id=item.superset_id, target_reps_min=item.target_reps_min, target_reps_max=item.target_reps_max)
         if not workout.completed and item.substituted_from is not None:
             wex.substituted_from = item.substituted_from.model_dump(exclude_none=True)
-        wex.sets = [WorkoutSet(position=i, weight=s.weight, reps=s.reps, exertion=s.exertion, completed=s.completed, is_warmup=s.is_warmup, set_type="normal" if s.is_warmup else s.set_type) for i, s in enumerate(item.sets)]
+        # Only explicitly tracked rows use the snapshot. Preserve older kg/reps logs on edits.
+        wex.tracking = item.tracking
+        for index, entry in enumerate(item.sets):
+            weight, details = entry.weight, None
+            if item.tracking:
+                weight, details = set_load(item.tracking, workout.body_weight, entry.calisthenics or CalisthenicsIn())
+            wex.sets.append(WorkoutSet(
+                position=index, weight=weight, calisthenics=details, reps=0 if item.tracking == "hold" else entry.reps,
+                exertion=entry.exertion, completed=entry.completed, is_warmup=entry.is_warmup,
+                set_type="normal" if entry.is_warmup else entry.set_type,
+            ))
         workout.exercises.append(wex)
 
 

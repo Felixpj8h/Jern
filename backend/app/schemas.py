@@ -6,6 +6,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .domain.muscles import canonical_muscle
 from .models import AIOutputLength, WeightGoal
 
 
@@ -13,7 +14,11 @@ class Model(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+Tracking = Literal["full", "partial", "hold"]
+
+
 class ExerciseOut(Model):
+    tracking: Tracking | None = None
     id: int; name: str; equipment: str; primary_muscle: Optional[str] = None; secondary_muscles: list[str] = []; muscle_group: Optional[str] = None; saved: Optional[bool] = None
 
 
@@ -32,6 +37,7 @@ def normalized_set_types(set_types: list[str], planned_sets: int) -> Optional[li
 
 class ExerciseChoice(BaseModel):
     exercise_id: int; planned_sets: int = Field(ge=1, le=20); target_reps: Optional[int] = Field(None, ge=1, le=100); target_reps_min: Optional[int] = Field(None, ge=1, le=100); target_reps_max: Optional[int] = Field(None, ge=1, le=100); target_weight: Optional[float] = Field(None, ge=0); rest_seconds: int = Field(default=90, ge=0, le=1800)
+    target_seconds: int | None = Field(None, ge=1, le=86400)
     set_types: list[SetType] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
@@ -64,6 +70,7 @@ class SharedExerciseIn(BaseModel):
     target_reps_max: int = Field(ge=1, le=100)
     rest_seconds: int = Field(ge=0, le=1800)
     target_weight: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    target_seconds: int | None = Field(None, ge=1, le=86400)
     set_types: list[SetType] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
@@ -101,7 +108,15 @@ class SharedWorkoutImportIn(SharedWorkoutContentIn):
         return self
 
 
+class CalisthenicsIn(BaseModel):
+    mode: Literal["bodyweight", "added", "assisted", "band"] = "bodyweight"
+    kg: float = Field(0, ge=0, allow_inf_nan=False)
+    band: str = Field("", max_length=60)
+    seconds: int = Field(0, ge=0, le=86400)
+
+
 class LoggedSetIn(BaseModel):
+    calisthenics: CalisthenicsIn | None = None
     weight: float = Field(ge=0); reps: int = Field(ge=0); exertion: Optional[float] = Field(None, ge=0, le=10)
     completed: bool = False
     is_warmup: bool = False
@@ -109,8 +124,15 @@ class LoggedSetIn(BaseModel):
 
 
 class WorkoutExerciseDetailsIn(BaseModel):
+    tracking: Tracking | None = None
     exercise_id: Optional[int] = None; name: Optional[str] = Field(None, max_length=180); primary_muscle: Optional[str] = Field(None, max_length=80); secondary_muscles: list[str] = Field(default_factory=list, max_length=20); muscle_group: Optional[str] = Field(None, max_length=20); note: Optional[str] = Field(None, max_length=1000); rest_seconds: int = Field(default=90, ge=0, le=1800); superset_id: Optional[str] = Field(None, max_length=40); sets: list[LoggedSetIn] = Field(default_factory=list, max_length=100)
     target_reps_min: Optional[int] = Field(None, ge=1, le=100); target_reps_max: Optional[int] = Field(None, ge=1, le=100)
+
+    @field_validator("primary_muscle", mode="before")
+    @classmethod
+    def normalize_primary_muscle(cls, value):
+        # Workout responses combine primary and secondary muscles in a display label.
+        return canonical_muscle(value) if isinstance(value, str) else value
 
     @model_validator(mode="before")
     @classmethod

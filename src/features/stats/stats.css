@@ -162,13 +162,15 @@
   letter-spacing: -.04em;
   white-space: nowrap;
 }
+.stats-tiles strong.stats-bodyweight-set { white-space: normal; overflow-wrap: anywhere; font-size: clamp(15px, 1.35vw, 21px); }
 .stats-tiles .stats-unavailable { color: var(--text-muted); }
 .stats-change { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
 .stats-change.up { color: var(--accent-bright); }
 .stats-note { color: var(--text-muted); font-size: 12px; }
 
 /* Section headings */
-.stats-section-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 12px; }
+.stats-section-head .metric-toggle { flex-wrap: wrap; max-width: 100%; }
+.stats-section-head { display: flex; flex-wrap: wrap; flex: none; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 12px; }
 .stats-progress h3, .stats-sessions h3 { margin: 0; color: var(--text-primary); font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
 .stats-muscles h2 { margin: 0 0 10px; color: var(--text-primary); font-size: clamp(20px, 1.7vw, 26px); font-weight: 700; letter-spacing: -.035em; }
 

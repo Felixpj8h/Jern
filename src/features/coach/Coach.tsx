@@ -9,9 +9,9 @@ import { proposalsForMessage } from './timeline';
 import { authHeaders } from '../auth/auth';
 import './coach.css';
 
-type Folder = { id: number; name: string; routines: { id: number; name: string; folder_id?: number | null; exercises: { exercise_id?: number; exercise?: { id: number; name: string }; planned_sets?: number; target_reps_min?: number; target_reps_max?: number; target_weight?: number; rest_seconds?: number }[] }[] };
+type RoutineGroup = { id: number | null; name: string; routines: { id: number; name: string; folder_id?: number | null; exercises: { exercise_id?: number; exercise?: { id: number; name: string }; planned_sets?: number; target_reps_min?: number; target_reps_max?: number; target_weight?: number; rest_seconds?: number }[] }[] };
 type WeeklyPlan = { name: string; days: { weekday: number; routine_id: number; routine_name: string }[] } | null;
-type Props = { coach: CoachController; folders: Folder[]; plan: WeeklyPlan };
+type Props = { coach: CoachController; folders: RoutineGroup[]; plan: WeeklyPlan };
 const prompts = [
   { label: 'Review training volume', text: 'Review my current training volume.', icon: 'chart' },
   { label: 'Bench press stalled', text: 'Why has my bench press stalled?', icon: 'dumbbell' },
@@ -53,7 +53,7 @@ const progressLabel = (activity: string | undefined, hasDraft: boolean, hasPropo
   return hasDraft ? 'Writing response…' : hasProposal ? 'Proposal ready. Preparing reply…' : 'Thinking through your training…';
 };
 
-export function ProposalCard({ proposal, coach, id, folders, plan }: { proposal: Proposal; coach: CoachController; id: number; folders: Folder[]; plan: WeeklyPlan }) {
+export function ProposalCard({ proposal, coach, id, folders, plan }: { proposal: Proposal; coach: CoachController; id: number; folders: RoutineGroup[]; plan: WeeklyPlan }) {
   const [catalogue, setCatalogue] = useState<Record<number, string>>({});
   const [expanded, setExpanded] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -107,6 +107,7 @@ export function ProposalCard({ proposal, coach, id, folders, plan }: { proposal:
     return `${name} · ${item.planned_sets ?? '—'} sets × ${reps} reps${item.target_weight ? ` · ${item.target_weight} kg` : ''} · ${item.rest_seconds ?? 90}s rest`;
   };
   const proposedFolderId = data.folder_id === null && data._folder_id_explicit !== true && target ? target.folder_id : data.folder_id;
+  const proposedFolderName = proposedFolderId == null ? 'None' : folders.find(folder => folder.id === proposedFolderId)?.name ?? 'None';
   const renderCard = (modal: boolean) => <article ref={modal ? dialog : undefined} role={modal ? 'dialog' : undefined} aria-modal={modal ? true : undefined} aria-label={modal ? `${label(proposal.operation)} proposal` : undefined} className={`coach-proposal ${proposal.operation === 'delete_routine' ? 'danger' : ''} ${modal ? 'coach-proposal-expanded' : ''}`}>
     <div className="coach-proposal-head"><b>{label(proposal.operation)}</b><div className="coach-proposal-head-actions"><span>{status}</span>{modal ? <button type="button" className="coach-proposal-close" onClick={closeExpanded} aria-label="Close expanded proposal">×</button> : <button type="button" ref={expandButton} onClick={() => setExpanded(true)} aria-label={`Expand ${label(proposal.operation)} proposal`}>Expand ↗</button>}</div></div>
     <p>{proposal.summary}</p>
@@ -114,7 +115,7 @@ export function ProposalCard({ proposal, coach, id, folders, plan }: { proposal:
     {proposal.operation === 'delete_routine' && <p><b>{target?.name ?? `Routine #${proposal.target_routine_id}`}</b> · {target?.exercises.length ?? 'Unknown'} exercises will be removed.</p>}
     {(proposal.operation === 'create_routine' || proposal.operation === 'update_routine') && <div className="coach-proposal-detail">
       {proposal.operation === 'update_routine' && target && <div><strong>Current · {target.name}</strong><ol>{target.exercises.map((item, index) => <li key={index}>{describe(item as Record<string, unknown>)}{exerciseRemoved(item, exercises) && <em> · Removed</em>}</li>)}</ol></div>}
-      <div><strong>{proposal.operation === 'update_routine' ? 'Proposed' : 'New'} · {String(data.name ?? 'Routine')}</strong><small>Folder: {folders.find(folder => folder.id === proposedFolderId)?.name ?? 'None'}</small><ol>{exercises.map((item, index) => <li key={index}>{describe(item)}{target && exerciseChange(target.exercises, exercises, index) === 'added' && <em> · Added</em>}{target && exerciseChange(target.exercises, exercises, index) === 'moved' && <em> · Moved</em>}{target && prescriptionChanged(target.exercises, item) && <em> · Changed</em>}</li>)}</ol></div>
+      <div><strong>{proposal.operation === 'update_routine' ? 'Proposed' : 'New'} · {String(data.name ?? 'Routine')}</strong><small>Folder: {proposedFolderName}</small><ol>{exercises.map((item, index) => <li key={index}>{describe(item)}{target && exerciseChange(target.exercises, exercises, index) === 'added' && <em> · Added</em>}{target && exerciseChange(target.exercises, exercises, index) === 'moved' && <em> · Moved</em>}{target && prescriptionChanged(target.exercises, item) && <em> · Changed</em>}</li>)}</ol></div>
     </div>}
     {proposal.operation === 'update_weekly_plan' && <div className="coach-proposal-detail"><div><strong>Current · {plan?.name ?? 'No plan'}</strong>{[0,1,2,3,4,5,6].map(day => <p key={day}>{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][day]}: {plan?.days.find(item => item.weekday === day)?.routine_name ?? 'Rest'}</p>)}</div><div><strong>Proposed · {String(data.name ?? 'Weekly plan')}</strong>{[0,1,2,3,4,5,6].map(day => { const entry = Array.isArray(data.days) ? (data.days as Record<string, unknown>[]).find(item => item.weekday === day) : undefined; return <p key={day}>{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][day]}: {entry ? folders.flatMap(folder => folder.routines).find(routine => routine.id === entry.routine_id)?.name ?? `Routine #${entry.routine_id}` : 'Rest'}</p>; })}</div></div>}
     {proposal.operation === 'create_training_program' && (() => {

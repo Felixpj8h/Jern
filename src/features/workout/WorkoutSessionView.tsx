@@ -6,6 +6,7 @@ import type { Exercise, ExerciseProgress, Item } from '../exercises/types';
 import { formatClockTime, formatRestDuration } from '../../shared/lib/format';
 import { useScreenWakeLock } from '../../shared/lib/useScreenWakeLock';
 import { useBackAction } from '../../shared/lib/backNavigation';
+import { bodyweightSet, formatBodyweightSet, type Adjustment } from './calisthenics';
 import { WeightInput } from './WeightInput';
 import { SortHandle } from '../../shared/ui/SortHandle';
 import { useWorkoutPreferences } from './workoutPreferences';
@@ -27,7 +28,8 @@ type Props = {
  query: string; onQuery: (query: string) => void; results: Exercise[]; onChoose: (exercise: Exercise) => void; searchLoading: boolean; searchError: string;
 };
 const muscle = (value?: string | null) => (value ?? '').replace(/^(?:(?:Primary|Secondary):\s*)+/i, '').split(' · ')[0].trim();
-const RECORD_LABELS: Record<PersonalRecord['kind'], string> = { 'workout-volume': 'Workout volume', weight: 'Heaviest weight', volume: 'Exercise volume' };
+const RECORD_LABELS: Record<PersonalRecord['kind'], string> = { reps: 'Most bodyweight reps', seconds: 'Longest hold', added: 'Most added weight', 'workout-volume': 'Workout volume', weight: 'Heaviest weight', volume: 'Exercise volume' };
+const recordUnit = (kind: PersonalRecord['kind']) => kind === 'reps' ? 'reps' : kind === 'seconds' ? 's' : 'kg';
 const PROGRESSION_LABELS = { increase: 'Raise weight', consider: 'Consider raising weight', decrease: 'Lower weight' };
 const RecordStar = ({ size }: { size: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="m12 2.8 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z"/></svg>;
 const progress = (item: Workout['exercises'][number]) => {
@@ -118,18 +120,23 @@ export function WorkoutSessionView(p: Props) {
   });
  };
  const navigate = (index: number) => { selectExercise(index); requestAnimationFrame(() => heading.current?.scrollIntoView?.({block:'start'})); };
- const update = (index: number, patch: Partial<Workout['exercises'][number]>) => onChange({...workout, exercises: workout.exercises.map((item, i) => i === index ? {...item, ...patch} : item)});
+ const update = (index: number, patch: Partial<Workout['exercises'][number]>) => {
+  const tracking = workout.exercises[index].tracking;
+  if (tracking && patch.sets) patch.sets = patch.sets.map(set => bodyweightSet(set, tracking, workout.body_weight));
+  onChange({...workout, exercises: workout.exercises.map((item, i) => i === index ? {...item, ...patch} : item)});
+ };
  const item = workout.exercises[open];
  const exerciseSets = item?.sets ?? [];
  const firstWorkingSet = exerciseSets.findIndex(set => !set.is_warmup);
- const incrementKey = item && !editing ? weightIncrementKey(item) : undefined;
+ const hold = item?.tracking === 'hold';
+ const incrementKey = item && !item.tracking && !editing ? weightIncrementKey(item) : undefined;
  const increment = useWeightIncrement(incrementKey);
  const closeIncrementEditor = () => {
   setIncrementEditor(undefined);
   heading.current?.querySelector<HTMLElement>('.exercise-menu summary')?.focus({ preventScroll: true });
  };
  const partnerIndex = item?.superset_id ? workout.exercises.findIndex((other, index) => index !== open && other.superset_id === item.superset_id) : -1;
- const suggestion = !editing && preferences.weightSuggestions ? progressionSuggestion(item, previous, increment) : null;
+ const suggestion = !item?.tracking && !editing && preferences.weightSuggestions ? progressionSuggestion(item, previous, increment) : null;
  const checkedWorkingSets = (sets: NonNullable<typeof item>['sets']) => sets?.filter(set => set.completed && !set.is_warmup).length ?? 0;
  // Checking a working set starts the rest. In a superset, rest starts once both exercises have finished the round.
  // A drop set follows its set without rest, so the timer waits for the last set of the drop chain.
@@ -139,12 +146,13 @@ export function WorkoutSessionView(p: Props) {
   if (partnerIndex >= 0 && checkedWorkingSets(workout.exercises[partnerIndex].sets) < checkedWorkingSets(sets)) return;
   onRest(seconds);
  };
- const lastSession = lastWeightedSession(previous?.sessions);
+ const lastSession = item?.tracking ? previous?.sessions.find(session => session.sets.length) : lastWeightedSession(previous?.sessions);
  const lastSets = lastSession?.sets ?? [];
- const lastTime = lastSets.length && lastSets.every(set => set.weight === lastSets[0].weight) ? `${lastSets[0].weight} kg × ${lastSets.map(set => set.reps).join(', ')}` : lastSets.map(set => `${set.weight} kg × ${set.reps}`).join(' · ');
+ const lastTime = item?.tracking ? lastSets.map(set => set.calisthenics ? formatBodyweightSet(set.calisthenics, set.reps) : `${set.reps} reps`).join(' · ') : lastSets.length && lastSets.every(set => set.weight === lastSets[0].weight) ? `${lastSets[0].weight} kg × ${lastSets.map(set => set.reps).join(', ')}` : lastSets.map(set => `${set.weight} kg × ${set.reps}`).join(' · ');
  const completed = workout.exercises.filter(x => progress(x).label === 'Completed').length;
  const checked = workout.exercises.reduce((sum,x) => sum + progress(x).checked,0), total = workout.exercises.reduce((sum,x) => sum + progress(x).total,0);
  const checkedSets = workout.exercises.flatMap(exercise => exercise.sets ?? []).filter(set => set.completed && !set.is_warmup);
+ const totalSeconds = checkedSets.reduce((sum, set) => sum + (set.calisthenics?.seconds ?? 0), 0);
  const totalReps = checkedSets.reduce((sum, set) => sum + set.reps, 0);
  const totalVolume = checkedSets.reduce((sum, set) => sum + set.weight * set.reps, 0);
  const missing = workout.exercises.map((x,i) => ({index:i, name:x.name, ...progress(x)})).filter(x => x.checked < x.total);
@@ -190,7 +198,7 @@ export function WorkoutSessionView(p: Props) {
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6"/><path d="M12 7v5l3 2"/></svg>
     <span className="session-last-copy"><span>Last time</span><b>{lastTime}</b></span>
    </summary><div><span>{lastSession.performed_on}</span>
-    <span>Best: {previous?.personal_best_weight} kg · est. 1RM {previous?.personal_best_1rm.toFixed(1)} kg</span>
+    {!item.tracking && <span>Best: {previous?.personal_best_weight} kg · est. 1RM {previous?.personal_best_1rm.toFixed(1)} kg</span>}
     {!editing && onViewProgress && <button type="button" className="session-view-progress" disabled={pausing} onClick={event => onViewProgress(item, event.currentTarget)}>View progress</button>}
    </div></DismissibleDetails> : <span className="session-history-empty">No previous sets</span>}
    {!editing && <button type="button" className="session-substitute" disabled={pausing} aria-label={item.substituted_from ? `Revert to ${item.substituted_from.name}` : undefined} onClick={event => {
@@ -201,6 +209,7 @@ export function WorkoutSessionView(p: Props) {
     {item.substituted_from ? 'Revert' : 'Substitute'}
    </button>}
   </div>
+  {item.tracking && <p className="session-bodyweight">Bodyweight · {workout.body_weight == null ? 'No weigh-in yet' : `${workout.body_weight} kg`}</p>}
   {suggestion && <div className={`session-progression ${suggestion.level}`} role="note" aria-label="Weight suggestion">
    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={suggestion.level === 'decrease' ? 'M12 5v14m-6-6 6 6 6-6' : 'M12 19V5m-6 6 6-6 6 6'}/></svg>
    <span>
@@ -214,7 +223,7 @@ export function WorkoutSessionView(p: Props) {
    if (editingSets && event.key === 'Escape') { event.stopPropagation(); closeSetEditor(); }
   }}>
    <div className="session-set-labels">
-    <span aria-hidden="true">SET</span><span aria-hidden="true">KG</span><span aria-hidden="true">REPS</span><span aria-hidden="true">RPE</span>
+    <span aria-hidden="true">SET</span><span aria-hidden="true">{item.tracking ? 'LOAD' : 'KG'}</span><span aria-hidden="true">{hold ? 'SEC' : 'REPS'}</span><span aria-hidden="true">RPE</span>
     {editingSets ? <button ref={doneEditingSets} type="button" className="session-set-edit-done" onClick={closeSetEditor}>Done</button> : <span aria-hidden="true">✓</span>}
    </div>
    {!exerciseSets.length && <p className="session-meta">No sets yet. Add a set to track this exercise.</p>}
@@ -228,6 +237,7 @@ export function WorkoutSessionView(p: Props) {
      if (preferences.setPrefill === 'first') update(open, {sets: matchFirstSetWeight(exerciseSets, index, weight)});
      else changeSet({weight});
     };
+    const adjustment = set.calisthenics ?? { mode: 'bodyweight' };
     const warmup = Boolean(set.is_warmup);
     const number = exerciseSets.slice(0, index + 1).filter(entry => Boolean(entry.is_warmup) === warmup).length;
     const label = `${item.name} ${warmup ? 'warm-up' : 'set'} ${number}`;
@@ -239,9 +249,17 @@ export function WorkoutSessionView(p: Props) {
        {SET_TYPES.filter(option => option.value === type || index !== firstWorkingSet || option.value !== 'drop').map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
      </label>}
-     <WeightInput value={set.weight} label={`${label} weight in kg`} onChange={changeWeight}/>
-     <input aria-label={`${label} reps`} inputMode="numeric" pattern="[0-9]*" value={set.reps || ''} placeholder="0" onChange={event => {
-      if (/^\d*$/.test(event.target.value)) changeSet({reps: Number(event.target.value)});
+     {hold ? <span className="session-hold-load">BW</span> : item.tracking ?
+      <select className="session-load-mode" aria-label={`${label} load`} value={adjustment.mode}
+       onChange={event => changeSet({calisthenics: {mode: event.target.value as Adjustment['mode']}})}>
+       <option value="bodyweight" title="Bodyweight">BW</option><option value="added" title="Add weight">+ kg</option>
+       <option value="assisted" title="Assistance">− kg</option><option value="band">Band</option>
+      </select> : <WeightInput value={set.weight} label={`${label} weight in kg`} onChange={changeWeight}/>}
+     <input aria-label={`${label} ${hold ? 'seconds' : 'reps'}`} inputMode="numeric" pattern="[0-9]*" value={(hold ? adjustment.seconds : set.reps) || ''} placeholder="0" onChange={event => {
+      if (!/^\d*$/.test(event.target.value)) return;
+      const value = Number(event.target.value);
+      if (!hold) changeSet({reps: value});
+      else if (value <= 86400) changeSet({calisthenics: {...adjustment, seconds: value}});
      }}/>
      <WeightInput value={set.exertion ?? 0} max={10} placeholder="—" label={`${label} RPE`} onChange={exertion => changeSet({exertion})}/>
      {editingSets ? <button type="button" className="session-remove-set" aria-label={`Remove ${label}`} disabled={pausing} onClick={event => {
@@ -256,6 +274,15 @@ export function WorkoutSessionView(p: Props) {
        if (event.target.checked && !warmup) restAfterCheck(sets, index);
       }}/>
      </label>}
+     {item.tracking && !hold && adjustment.mode !== 'bodyweight' && <div className="session-adjustment">
+      {adjustment.mode === 'band' ? <label>Band<input aria-label={`${label} band`} placeholder="Color or resistance" maxLength={60}
+       value={adjustment.band ?? ''} onChange={event => changeSet({calisthenics: {...adjustment, band: event.target.value}})}/></label> :
+       <label>{adjustment.mode === 'added' ? 'Added kg' : 'Assistance kg'}
+        <WeightInput key={adjustment.mode} label={`${label} ${adjustment.mode} kg`} value={adjustment.kg ?? 0}
+         onChange={kg => changeSet({calisthenics: {...adjustment, kg}})}/>
+       </label>}
+      {item.tracking === 'full' && workout.body_weight != null && adjustment.mode !== 'band' && <output>{set.weight} kg total</output>}
+     </div>}
     </div>;
    })}
   </div>
@@ -268,13 +295,14 @@ export function WorkoutSessionView(p: Props) {
    <dl>
     <div><dt>Exercises completed</dt><dd>{completed} / {workout.exercises.length}</dd></div>
     <div><dt>Sets completed</dt><dd>{checked} / {total}</dd></div>
+    {totalSeconds > 0 && <div><dt>Hold time</dt><dd>{formatStat(totalSeconds)} s</dd></div>}
     <div><dt>Total reps</dt><dd>{formatStat(totalReps)}</dd></div>
     <div className={workoutRecord ? 'record' : undefined}><dt>Volume lifted{workoutRecord && <span className="session-record-chip"><RecordStar size={10}/>PR</span>}</dt><dd>{formatStat(totalVolume)} <small>kg</small></dd></div>
    </dl>
-   <p>Reps and volume include checked sets only.</p>
+   <p>{totalSeconds ? 'Reps, hold time and volume' : 'Reps and volume'} include checked sets only.</p>
   </section>}{records.length > 0 && <section className="session-review-records" aria-label="New personal records">
    <h3><RecordStar size={18}/>{records.length === 1 ? '1 new personal record' : `${records.length} new personal records`}</h3>
-   <ul>{records.map((record, i) => <li key={`${record.kind}-${i}`} style={{'--record-index': i} as CSSProperties}><span><b>{record.name}</b><small>{RECORD_LABELS[record.kind]}</small></span><span><b>{formatStat(record.value)} kg</b><small>was {formatStat(record.previous)} kg</small></span></li>)}</ul>
+   <ul>{records.map((record, i) => <li key={`${record.kind}-${i}`} style={{'--record-index': i} as CSSProperties}><span><b>{record.name}</b><small>{RECORD_LABELS[record.kind]}</small></span><span><b>{formatStat(record.value)} {recordUnit(record.kind)}</b><small>was {formatStat(record.previous)} {recordUnit(record.kind)}</small></span></li>)}</ul>
   </section>}{review && missing.length > 0 && <section className="session-review-missing" aria-label="Unchecked exercises">
    <h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>{missing.length === 1 ? '1 exercise has' : `${missing.length} exercises have`} unchecked sets</h3>
    <p>Tap an exercise to jump to the first set without a check mark.</p>

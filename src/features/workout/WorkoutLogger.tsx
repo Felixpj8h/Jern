@@ -1,5 +1,6 @@
+import { bodyweightSet } from './calisthenics';
 import type { Workout } from './types';
-import type { Folder, Routine } from '../routines/types';
+import type { RoutineGroup, Routine } from '../routines/types';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { Exercise, ExerciseProgress, Item } from '../exercises/types';
 import { api, API } from '../../shared/api/client';
@@ -37,7 +38,7 @@ function storeRestDeadline(key: string | null, end: number | null) {
 
 export function WorkoutLogger({ workout, folders, active, start, startAdHoc, setWorkout, editing, finish, saveEdit, cancel, pause, onRevision, acknowledgedRevision, showingProgress, onViewProgress }: {
     acknowledgedRevision?: number; onRevision?: (key: string, revision: number, source?: 'reload') => void;
-    workout: Workout | null; folders: Folder[]; active: Workout[]; start: (r: Routine) => void; startAdHoc: () => Promise<void>;
+    workout: Workout | null; folders: RoutineGroup[]; active: Workout[]; start: (r: Routine) => void; startAdHoc: () => Promise<void>;
     setWorkout: (x: Workout) => void; editing: boolean; finish: (x: Workout) => Promise<void>; saveEdit: (x: Workout) => Promise<void>;
     cancel?: (x: Workout) => Promise<void>; pause?: (x: Workout) => Promise<void>;
     showingProgress?: boolean; onViewProgress?: (exercise: Item, trigger: HTMLButtonElement) => void;
@@ -61,7 +62,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
     const [supersetSource, setSupersetSource] = useState<number | null>(null);
     const [pausing, setPausing] = useState(false);
     const [pauseError, setPauseError] = useState('');
-    const [selectedFolderId, setSelectedFolderId] = useState<number | null>(null);
+    const [selectedFolderId, setSelectedFolderId] = useState<number | null>();
     const [searchLoading, setSearchLoading] = useState(false);
     const [searchError, setSearchError] = useState('');
     const closeSearch = useCallback(() => { setSubstituteIndex(null); setSupersetSource(null); setQ(''); setResults([]); setExtraExerciseOpen(false); }, []);
@@ -206,7 +207,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
         const exercises = current.exercises.map(item => {
             const id = item.exercise_id ?? item.cached_exercise_id;
             const key = `${workoutId}:${id}`;
-            if (!id || !exerciseIds.includes(id) || prefilledExercises.current.has(key)) return item;
+            if (item.tracking || !id || !exerciseIds.includes(id) || prefilledExercises.current.has(key)) return item;
             handled.push(key);
             const sets = prefillFromLastSession(item.sets ?? [], lastSessionSets(progress[id]));
             if (!sets) return item;
@@ -353,9 +354,13 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
     }
     const addExercise = (exercise: Exercise) => {
         if (substituteIndex !== null && (!replaced || isSameExercise(replaced, exercise))) return;
-        const next = { exercise_id: exercise.id, name: exercise.name, primary_muscle: exercise.primary_muscle, secondary_muscles: exercise.secondary_muscles, muscle_group: exercise.muscle_group,
+        const next = { tracking: exercise.tracking, exercise_id: exercise.id, name: exercise.name, primary_muscle: exercise.primary_muscle, secondary_muscles: exercise.secondary_muscles, muscle_group: exercise.muscle_group,
             rest_seconds: replaced?.rest_seconds ?? 90, target_reps_min: replaced?.target_reps_min, target_reps_max: replaced?.target_reps_max,
             sets: replaced ? (replaced.sets?.length ? replaced.sets.map(set => ({ weight: 0, reps: set.reps, is_warmup: set.is_warmup, ...(set.set_type && set.set_type !== 'normal' ? { set_type: set.set_type } : {}) })) : [{ weight: 0, reps: 0 }]) : [{ weight: 0, reps: 0 }] };
+        if (exercise.tracking) {
+            const tracking = exercise.tracking;
+            next.sets = next.sets.map(set => bodyweightSet(set, tracking, workout.body_weight));
+        }
         const pairId = supersetSource === null ? null : crypto.randomUUID();
         const exercises = substituteIndex === null ? [...workout.exercises, { ...next, superset_id: pairId }] : workout.exercises.map((item, index) => {
             if (index !== substituteIndex) return item;
@@ -378,7 +383,7 @@ export function WorkoutLogger({ workout, folders, active, start, startAdHoc, set
         const id = item.exercise_id ?? item.cached_exercise_id;
         const untouchedPrefill = Boolean(item.sets) && prefilledSets.current.get(`${workout.id}:${id}`) === item.sets;
         const hasLoggedData = item.note || !untouchedPrefill && item.sets?.some((set, index) =>
-            set.completed || set.weight > 0 || (set.exertion ?? 0) > 0 || set.reps !== (original.sets?.[index]?.reps ?? 0));
+            set.completed || (item.tracking ? (set.calisthenics?.mode !== 'bodyweight' || set.calisthenics.seconds) : set.weight > 0) || (set.exertion ?? 0) > 0 || set.reps !== (original.sets?.[index]?.reps ?? 0));
         if (hasLoggedData && !window.confirm(`Revert to ${original.name} and discard the sets and notes entered for ${item.name}?`)) return;
         const exercises = workout.exercises.map((exercise, index) => index === selectedIndex ? { ...original, superset_id: item.superset_id } : exercise);
         selectExercise(selectedIndex, exercises);

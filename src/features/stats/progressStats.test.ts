@@ -10,6 +10,23 @@ const plank = (...sets: LoggedSet[]) => ({ name: 'Plank', primary_muscle: 'Prima
 const workout = (id: number, date: string, exercises: Workout['exercises']): Workout => ({ id, name: 'Training', performed_on: date, completed: true, tracks_set_completion: true, exercises });
 
 describe('exercise stats', () => {
+    it('tracks holds in seconds and keeps bodyweight adjustments out of estimated 1RM', () => {
+        const [pulls, holds] = summarizeExercises([workout(1, '2026-12-10', [
+            { name: 'Pull-up', tracking: 'full', sets: [
+                { ...set(88, 4), calisthenics: { mode: 'added', body_kg: 78, kg: 10 } },
+                { ...set(63, 8), calisthenics: { mode: 'assisted', body_kg: 78, kg: 15 } },
+            ] },
+            { name: 'Plank', tracking: 'hold', sets: [30, 45].map(seconds => ({
+                ...set(0, 0), calisthenics: { mode: 'bodyweight', seconds },
+            })) },
+        ])]);
+        expect(pulls.mode).toBe('bodyweight');
+        expect(pulls.sessions[0]).toMatchObject({ added: 10, assistance: 15, reps: 12, oneRepMax: null });
+        expect(holds.mode).toBe('hold');
+        expect(holds.sessions[0]).toMatchObject({ seconds: 75, reps: 0 });
+        expect(formatSet(holds.sessions[0].topSet)).toBe('45 s');
+    });
+
     it('uses Epley on working sets and ranks sets by estimated 1RM, then weight', () => {
         expect(estimatedOneRepMax(set(80, 6))).toBe(96);
         expect(estimatedOneRepMax(set(0, 12))).toBe(0);

@@ -48,6 +48,18 @@ it('saves reordering of a planned workout only to its calendar occurrence', asyn
     expect(JSON.parse(vi.mocked(api).mock.calls[0][1]!.body as string).exercises.map((item: {exercise_id: number}) => item.exercise_id)).toEqual([2, 1, 3]);
 });
 
+it('keeps a standalone workout outside folders when saving edits', async () => {
+    render(<RoutineEditor {...props} routine={{ ...routine, folder_id: null }}/>);
+    const dialog = screen.getByRole('dialog', { name: 'Routine editor' });
+    expect(within(dialog).getByRole('combobox', { name: 'FOLDER' })).toHaveValue('');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'DAY NAME' }), { target: { value: 'Revised' } });
+    fireEvent.submit(dialog);
+    await waitFor(() => expect(props.done).toHaveBeenCalledOnce());
+    const [path, request] = vi.mocked(api).mock.calls[0];
+    expect(path).toBe('/routines/7');
+    expect(JSON.parse(request!.body as string)).toMatchObject({ name: 'Revised', folder_id: null });
+});
+
 it('drags an exercise to a new position in the builder', () => {
     const { container } = render(<RoutineEditor {...props} routine={routine}/>);
     const rows = [...container.querySelectorAll<HTMLElement>('.desktop-rest-builder [data-sort-item]')];

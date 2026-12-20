@@ -91,6 +91,7 @@ export const optimisticWorkoutFromRoutine = (routine: Routine): Workout => ({
     completed: false,
     exercises: routine.exercises.map(item => ({
         ...item,
+        tracking: item.exercise?.tracking,
         exercise_id: item.exercise_id ?? item.exercise?.id,
         name: item.exercise?.name ?? item.name,
         primary_muscle: item.exercise?.primary_muscle ?? item.primary_muscle,
@@ -99,6 +100,8 @@ export const optimisticWorkoutFromRoutine = (routine: Routine): Workout => ({
         rest_seconds: item.rest_seconds ?? 90,
         set_types: undefined,
         sets: Array.from({ length: item.planned_sets ?? 3 }, (_, index) => ({ weight: item.target_weight ?? 0, reps: item.target_reps_min ?? item.target_reps ?? 0,
+            ...(item.exercise?.tracking === 'hold' ? { reps: 0, calisthenics: { mode: 'bodyweight' as const, seconds: item.target_seconds ?? 30 } }
+                : item.exercise?.tracking && item.target_weight ? { calisthenics: { mode: 'added' as const, kg: item.target_weight } } : {}),
             ...(item.set_types?.[index] && item.set_types[index] !== 'normal' ? { set_type: item.set_types[index] } : {}) })),
     })),
 });

@@ -15,6 +15,30 @@ afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); vi.clearA
 const original: Workout = { id: 42, name: 'Upper', completed: true, performed_on: '2026-10-18', exercises: [] };
 const props = { folders: [], active: [], start: vi.fn(), startAdHoc: vi.fn(), setWorkout: vi.fn(), editing: true, finish: vi.fn(), saveEdit: vi.fn() };
 
+it('logs adjustments against the workout weigh-in and accepts seconds for holds', () => {
+    function Harness() {
+        const [workout, update] = useState<Workout>({ ...original, body_weight: 78, exercises: [
+            { name: 'Pull-up', tracking: 'full', sets: [{ weight: 78, reps: 8, calisthenics: { mode: 'bodyweight' } }] },
+            { name: 'Plank', tracking: 'hold', sets: [{ weight: 0, reps: 0, calisthenics: { mode: 'bodyweight', seconds: 30 } }] },
+        ] });
+        return <WorkoutLogger {...props} workout={workout} setWorkout={update}/>;
+    }
+    render(<Harness/>);
+    expect(screen.getByText('Bodyweight · 78 kg')).toBeTruthy();
+    const mode = screen.getByLabelText('Pull-up set 1 load');
+    fireEvent.change(mode, { target: { value: 'added' } });
+    fireEvent.change(screen.getByLabelText('Pull-up set 1 added kg'), { target: { value: '10' } });
+    expect(screen.getByText('88 kg total')).toBeTruthy();
+    fireEvent.change(mode, { target: { value: 'assisted' } });
+    fireEvent.change(screen.getByLabelText('Pull-up set 1 assisted kg'), { target: { value: '15' } });
+    expect(screen.getByText('63 kg total')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Next exercise/ }));
+    const seconds = screen.getByLabelText('Plank set 1 seconds');
+    fireEvent.change(seconds, { target: { value: '65' } });
+    expect(seconds).toHaveValue('65');
+    expect(screen.queryByLabelText('Plank set 1 reps')).toBeNull();
+});
+
 it('uses the acknowledged background-save revision after resuming', async () => {
     vi.useFakeTimers();
     const active = { ...original, completed: false, revision: 1 };

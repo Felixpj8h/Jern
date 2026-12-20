@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
+from .domain.calisthenics import tracking_for
 from .domain.muscles import canonical_muscle, exercise_display_name, stored_secondary_muscles
 from .domain.workouts import tracks_completion
 from .models import HEALTH_COACH_CONTEXT_SEPARATOR, AIChangeProposal, AIConversation, AIMessage, CalendarLabel, Exercise, Routine, WeeklyPlan, Workout, WorkoutExercise
@@ -30,11 +31,11 @@ def _muscle_display(primary_muscle: Optional[str], secondary_muscles: Optional[s
 
 def exercise_out(exercise: Exercise) -> dict:
     display, secondary = _muscle_display(exercise.primary_muscle, exercise.secondary_muscles)
-    return {"id": exercise.id, "name": exercise_display_name(exercise.name), "equipment": exercise.equipment, "primary_muscle": display, "secondary_muscles": secondary, "muscle_group": exercise.muscle_group}
+    return {"tracking": tracking_for(exercise.name), "id": exercise.id, "name": exercise_display_name(exercise.name), "equipment": exercise.equipment, "primary_muscle": display, "secondary_muscles": secondary, "muscle_group": exercise.muscle_group}
 
 
 def routine_out(routine: Routine) -> dict:
-    return {"id": routine.id, "name": routine.name, "folder_id": routine.folder_id, "version": routine.version, "exercises": [{"id": item.id, "position": item.position, "planned_sets": item.planned_sets, "target_reps": item.target_reps, "target_reps_min": item.target_reps_min or item.target_reps, "target_reps_max": item.target_reps_max or item.target_reps, "target_weight": item.target_weight, "rest_seconds": item.rest_seconds, "set_types": item.set_types or [], "exercise": exercise_out(item.exercise)} for item in routine.exercises if item.exercise is not None]}
+    return {"id": routine.id, "name": routine.name, "folder_id": routine.folder_id, "version": routine.version, "exercises": [{"id": item.id, "position": item.position, "planned_sets": item.planned_sets, "target_seconds": item.target_seconds, "target_reps": item.target_reps, "target_reps_min": item.target_reps_min or item.target_reps, "target_reps_max": item.target_reps_max or item.target_reps, "target_weight": item.target_weight, "rest_seconds": item.rest_seconds, "set_types": item.set_types or [], "exercise": exercise_out(item.exercise)} for item in routine.exercises if item.exercise is not None]}
 
 
 def workout_out(workout: Workout) -> dict:
@@ -50,11 +51,13 @@ def workout_out(workout: Workout) -> dict:
     duration_seconds = int((workout.completed_at - workout.started_at).total_seconds()) if workout.started_at and workout.completed_at else None
     def exercise_payload(e: WorkoutExercise):
         display, secondary = _muscle_display(e.primary_muscle, e.secondary_muscles)
-        payload = {"id": e.id, "cached_exercise_id": e.cached_exercise_id, "name": exercise_display_name(e.name), "primary_muscle": display, "secondary_muscles": secondary, "muscle_group": e.muscle_group, "position": e.position, "note": e.note, "rest_seconds": e.rest_seconds, "superset_id": e.superset_id, "target_reps_min": e.target_reps_min, "target_reps_max": e.target_reps_max, "sets": [{"id": s.id, "weight": s.weight, "reps": s.reps, "exertion": s.exertion, "completed": s.completed, "is_warmup": s.is_warmup, "set_type": s.set_type or "normal", "position": s.position} for s in e.sets]}
+        payload = {"tracking": e.tracking, "id": e.id, "cached_exercise_id": e.cached_exercise_id, "name": exercise_display_name(e.name), "primary_muscle": display, "secondary_muscles": secondary, "muscle_group": e.muscle_group, "position": e.position, "note": e.note, "rest_seconds": e.rest_seconds, "superset_id": e.superset_id, "target_reps_min": e.target_reps_min, "target_reps_max": e.target_reps_max, "sets": [{"id": s.id, **({"calisthenics": s.calisthenics} if s.calisthenics else {}), "weight": s.weight, "reps": s.reps, "exertion": s.exertion, "completed": s.completed, "is_warmup": s.is_warmup, "set_type": s.set_type or "normal", "position": s.position} for s in e.sets]}
+        if not e.tracking and (tracking := tracking_for(e.name)):
+            payload["repeat_tracking"] = tracking
         if e.substituted_from is not None:
             payload["substituted_from"] = e.substituted_from
         return payload
-    return {"id": workout.id, "revision": workout.revision, "routine_id": workout.routine_id, "name": workout.name, "performed_on": workout.performed_on, "note": workout.note, "completed": workout.completed, "tracks_set_completion": tracks_completion(workout), "started_at": timestamp_out(workout.started_at), "completed_at": timestamp_out(workout.completed_at), "duration_seconds": duration_seconds, "exercises": [exercise_payload(e) for e in workout.exercises]}
+    return {"body_weight": workout.body_weight, "id": workout.id, "revision": workout.revision, "routine_id": workout.routine_id, "name": workout.name, "performed_on": workout.performed_on, "note": workout.note, "completed": workout.completed, "tracks_set_completion": tracks_completion(workout), "started_at": timestamp_out(workout.started_at), "completed_at": timestamp_out(workout.completed_at), "duration_seconds": duration_seconds, "exercises": [exercise_payload(e) for e in workout.exercises]}
 
 
 def weekly_plan_out(plan: WeeklyPlan) -> dict:

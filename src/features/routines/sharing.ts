@@ -10,6 +10,7 @@ export type SharedExercise = {
     equipment: string;
     primary_muscle?: string;
     planned_sets: number;
+    target_seconds?: number;
     target_reps_min: number;
     target_reps_max: number;
     rest_seconds: number;
@@ -74,12 +75,13 @@ export function parseWorkoutLink(link: string): SharedWorkout {
                 || (item.primary_muscle !== undefined && !validText(item.primary_muscle, 80))
                 || !validInteger(item.planned_sets, 1, 20) || !validInteger(item.target_reps_min, 1, 100)
                 || !validInteger(item.target_reps_max, item.target_reps_min, 100) || !validInteger(item.rest_seconds, 0, 1800)
+                || (item.target_seconds !== undefined && !validInteger(item.target_seconds, 1, 86400))
                 || (item.target_weight !== undefined && (typeof item.target_weight !== 'number' || !Number.isFinite(item.target_weight) || item.target_weight < 0))
                 || (item.set_types !== undefined && (!Array.isArray(item.set_types) || item.set_types.length > 20 || item.set_types[0] === 'drop'
                     || !item.set_types.every(type => SET_TYPES.some(option => option.value === type))))) throw invalidLink();
             // Explicitly copy only workout fields, never account data or source IDs.
             return { name: item.name.trim(), equipment: item.equipment.trim(), primary_muscle: item.primary_muscle,
-                planned_sets: item.planned_sets, target_reps_min: item.target_reps_min, target_reps_max: item.target_reps_max,
+                planned_sets: item.planned_sets, target_seconds: item.target_seconds, target_reps_min: item.target_reps_min, target_reps_max: item.target_reps_max,
                 rest_seconds: item.rest_seconds, target_weight: item.target_weight,
                 ...(item.set_types?.length ? { set_types: compactSetTypes(item.set_types, item.planned_sets) } : {}) };
         });
@@ -95,6 +97,7 @@ export function createWorkoutLink(routine: Routine, base = window.location.href)
             equipment: item.exercise?.equipment ?? 'Other',
             primary_muscle: muscle?.replace(/^Primary: /, '').split(' · Secondary:')[0] || undefined,
             planned_sets: item.planned_sets ?? 3,
+            target_seconds: item.target_seconds ?? undefined,
             target_reps_min: item.target_reps_min ?? item.target_reps ?? 8,
             target_reps_max: item.target_reps_max ?? item.target_reps ?? 12,
             rest_seconds: item.rest_seconds ?? 90,

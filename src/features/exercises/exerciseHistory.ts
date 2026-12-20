@@ -1,6 +1,7 @@
+import type { Adjustment } from '../workout/calisthenics';
 import { tracksCompletion, workingSets } from '../workout/loggedSets';
 
-export type LoggedSet = { weight: number; reps: number; completed?: boolean; is_warmup?: boolean };
+export type LoggedSet = { calisthenics?: Adjustment; weight: number; reps: number; completed?: boolean; is_warmup?: boolean };
 export type LoggedExercise = { exercise_id?: number | null; cached_exercise_id?: number | null; name: string; sets?: LoggedSet[] };
 export type LoggedWorkout = { id?: number; performed_on: string; tracks_set_completion?: boolean; exercises: LoggedExercise[] };
 
@@ -24,7 +25,7 @@ const linkedId = (exercise: LoggedExercise) => exercise.exercise_id ?? exercise.
  * sets because the completion flag defaulted to false, so those weighted sets are kept.
  */
 export function progressSets<S extends LoggedSet>(sets: S[] | undefined, checkedOnly: boolean): S[] {
-    return workingSets(sets, checkedOnly).filter(set => set.reps > 0 && (set.completed !== false || set.weight > 0));
+    return workingSets(sets, checkedOnly).filter(set => (set.reps > 0 || (set.calisthenics?.seconds ?? 0) > 0) && (set.completed !== false || set.weight > 0));
 }
 
 /** Resolve a lift using the same ID, legacy-name and alias rules as its history. */

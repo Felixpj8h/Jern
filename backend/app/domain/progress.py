@@ -42,7 +42,7 @@ def exercise_progress_sessions(workouts, identities: set[int | str], legacy_ids:
             identity = progress_identity(item, legacy_ids, pushdown_ids)
             if identity not in sessions:
                 continue
-            sets = [{"weight": s.weight, "reps": s.reps, "exertion": s.exertion, "set_type": s.set_type or "normal"} for s in training_sets(item, checked_only)]
+            sets = [{**({"calisthenics": s.calisthenics} if s.calisthenics else {}), "weight": s.weight, "reps": s.reps, "exertion": s.exertion, "set_type": s.set_type or "normal"} for s in training_sets(item, checked_only)]
             if not sets:
                 continue
             if identity == PUSHDOWN_NAME:
@@ -56,7 +56,7 @@ def exercise_progress_sessions(workouts, identities: set[int | str], legacy_ids:
                 "workout_id": workout.id, "performed_on": workout.performed_on, "workout_name": workout.name,
                 "sets": sets, "volume": sum(s["weight"] * s["reps"] for s in sets),
                 "best_weight": max((s["weight"] for s in sets), default=0),
-                "estimated_1rm": max((s["weight"] * (1 + s["reps"] / 30) for s in sets if s["reps"] > 0), default=0),
+                "estimated_1rm": max((s["weight"] * (1 + s["reps"] / 30) for s in sets if s["reps"] > 0 and "calisthenics" not in s), default=0),
             })
     return sessions
 

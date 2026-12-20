@@ -14,6 +14,19 @@ const bench: ExerciseProgress = {
 };
 const workout = (sets: NonNullable<Workout['exercises'][number]['sets']>): Workout => ({ name: 'Push A', performed_on: '2026-11-29', exercises: [{ cached_exercise_id: 7, name: 'Bench press', sets }] });
 
+it('compares unassisted reps independently of body weight and assisted sets', () => {
+    const previous: ExerciseProgress = { ...bench, exercise: { id: 7, name: 'Pull-up', equipment: 'Bar' },
+        sessions: [{ ...bench.sessions[0], sets: [{ weight: 78, reps: 8, calisthenics: { mode: 'bodyweight' } }] }] };
+    const today = workout([
+        { weight: 80, reps: 8, completed: true, calisthenics: { mode: 'bodyweight' } },
+        { weight: 60, reps: 12, completed: true, calisthenics: { mode: 'assisted', kg: 20 } },
+    ]);
+    today.exercises[0].tracking = 'full';
+    expect(personalRecords(today, { 7: previous }, null)).toEqual([]);
+    today.exercises[0].sets![0].reps = 9;
+    expect(personalRecords(today, { 7: previous }, null)).toEqual([{ kind: 'reps', name: 'Pull-up', value: 9, previous: 8 }]);
+});
+
 it('finds heaviest weight, exercise volume and workout volume records from checked working sets', () => {
     const today = workout([
         { weight: 100, reps: 5, completed: false, is_warmup: true },

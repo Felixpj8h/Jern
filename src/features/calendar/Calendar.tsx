@@ -1,4 +1,4 @@
-import type { Folder, Routine } from '../routines/types';
+import type { RoutineGroup, Routine } from '../routines/types';
 import type { Workout } from '../workout/types';
 import type { CalendarMonth, LoadCalendarMonth, RefreshWorkoutData } from './types';
 import { useRef, useState } from 'react';
@@ -9,7 +9,7 @@ import { WorkoutLogger } from '../workout/WorkoutLogger';
 import { useModalFocus } from '../../shared/ui/useModalFocus';
 import { useBackAction } from '../../shared/lib/backNavigation';
 
-export function Calendar({ folders, history, months, loadMonth, onWorkoutSaved, start, repeatWorkout, readOnly = false }: { readOnly?: boolean; folders: Folder[]; history: Workout[]; months: Record<string, CalendarMonth>; loadMonth: LoadCalendarMonth; onWorkoutSaved: RefreshWorkoutData; start: (routine: Routine) => Promise<void>; repeatWorkout: (workout: Workout) => Promise<void> }) {
+export function Calendar({ folders, history, months, loadMonth, onWorkoutSaved, start, repeatWorkout, readOnly = false }: { readOnly?: boolean; folders: RoutineGroup[]; history: Workout[]; months: Record<string, CalendarMonth>; loadMonth: LoadCalendarMonth; onWorkoutSaved: RefreshWorkoutData; start: (routine: Routine) => Promise<void>; repeatWorkout: (workout: Workout) => Promise<void> }) {
     const [editWorkout, setEditWorkout] = useState<Workout | null>(null);
     const [viewWorkout, setViewWorkout] = useState<Workout | null>(null);
     const [noteWorkout, setNoteWorkout] = useState<Workout | null>(null);

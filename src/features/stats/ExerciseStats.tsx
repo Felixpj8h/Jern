@@ -11,14 +11,25 @@ import { PERIOD_NAMES, STATS_PERIODS, formatDate, formatKg, formatSet, periodSta
 
 type Metric = { label: string; value: (session: SessionStats) => number | null; format: (value: number) => string };
 const reps = (value: number) => `${value.toLocaleString()} ${value === 1 ? 'rep' : 'reps'}`;
-const METRICS: Record<ExerciseSummary['mode'], [Metric, Metric]> = {
+const repMetrics: Metric[] = [
+    { label: 'Best reps', value: session => session.topSet.reps, format: reps },
+    { label: 'Total reps', value: session => session.reps, format: reps },
+];
+const seconds = (value: number) => `${value} s`;
+const METRICS: Record<ExerciseSummary['mode'], Metric[]> = {
     load: [
         { label: 'Est. 1RM', value: session => session.oneRepMax, format: value => formatKg(value) },
         { label: 'Volume', value: session => session.volume, format: value => formatKg(Math.round(value), 0) },
     ],
-    reps: [
-        { label: 'Best reps', value: session => session.topSet.reps, format: reps },
-        { label: 'Total reps', value: session => session.reps, format: reps },
+    reps: repMetrics,
+    bodyweight: [
+        ...repMetrics,
+        { label: 'Added kg', value: session => session.added, format: value => formatKg(value, 2) },
+        { label: 'Assistance', value: session => session.assistance, format: value => formatKg(value, 2) },
+    ],
+    hold: [
+        { label: 'Longest hold', value: session => session.topSet.calisthenics?.seconds ?? null, format: seconds },
+        { label: 'Total time', value: session => session.seconds || null, format: seconds },
     ],
 };
 
@@ -30,7 +41,7 @@ export function ExerciseStats({ history, historyLoaded, readOnly = false, initia
     const initialKey = useMemo(() => initialExercise && exerciseHistoryKey(history.filter(workout => workout.completed))(initialExercise), [history, initialExercise]);
     const [period, setPeriod] = useState<StatsPeriod>('All');
     const [selectedKey, setSelectedKey] = useState<string>();
-    const [metric, setMetric] = useState<0 | 1>(0);
+    const [metric, setMetric] = useState(0);
     const [mobileView, setMobileView] = useState<'muscles' | 'sessions'>('muscles');
     const [pickerOpen, setPickerOpen] = useState(false);
     const key = selectedKey ?? initialKey;
@@ -65,13 +76,15 @@ export function ExerciseStats({ history, historyLoaded, readOnly = false, initia
 }
 
 function ExerciseDetail({ exercise, period, showAllTime, metric, setMetric, openPicker, pickerOpen, mobileView, setMobileView }: {
-    exercise: ExerciseSummary; period: StatsPeriod; showAllTime: () => void; metric: 0 | 1; setMetric: (metric: 0 | 1) => void;
+    exercise: ExerciseSummary; period: StatsPeriod; showAllTime: () => void; metric: number; setMetric: (metric: number) => void;
     openPicker: () => void; pickerOpen: boolean; mobileView: 'muscles' | 'sessions'; setMobileView: (view: 'muscles' | 'sessions') => void;
 }) {
     const end = today();
     const stats = periodStats(exercise, period, end);
     const load = exercise.mode === 'load';
-    const chart = METRICS[exercise.mode][metric];
+    const timed = exercise.mode === 'hold';
+    const metrics = METRICS[exercise.mode].filter((option, index) => index < 2 || exercise.sessions.some(session => option.value(session) != null));
+    const chart = metrics[metric] ?? metrics[0];
     const points = stats.sessions.flatMap(session => { const value = chart.value(session); return value === null ? [] : [{ id: session.id, date: session.date, value }]; });
     const change = stats.oneRepMaxChange;
     const chartEnd = stats.sessions.at(-1)?.date ?? end;
@@ -83,13 +96,16 @@ function ExerciseDetail({ exercise, period, showAllTime, metric, setMetric, open
         </button>
 
         <dl className="stats-tiles">
-            <div>
+            {timed || exercise.mode === 'bodyweight' ? <div>
+                <dt>{timed ? 'Total time' : 'Total reps'}</dt>
+                <dd><strong>{metrics[1].format(stats.sessions.reduce((sum, session) => sum + (metrics[1].value(session) ?? 0), 0))}</strong></dd>
+            </div> : <div>
                 <dt>Est. 1RM</dt>
                 {load && stats.bestOneRepMax !== null
                     ? <dd><strong>{formatKg(stats.bestOneRepMax)}</strong>{change !== null && <span className={`stats-change ${change > .05 ? 'up' : ''}`} title="Change from the first to the latest session in this period">{change > .05 ? '+' : change < -.05 ? '−' : '±'}{formatKg(Math.abs(change))}</span>}</dd>
                     : <dd><strong className="stats-unavailable">—</strong><span className="stats-note">{!load ? 'No load logged' : stats.sessions.length ? 'No loaded sets' : 'No sessions'}</span></dd>}
-            </div>
-            <div><dt>Best set</dt><dd><strong>{stats.bestSet ? formatSet(stats.bestSet) : '—'}</strong></dd></div>
+            </div>}
+            <div><dt>Best set</dt><dd><strong className={exercise.mode === 'bodyweight' ? 'stats-bodyweight-set' : undefined}>{stats.bestSet ? formatSet(stats.bestSet) : '—'}</strong></dd></div>
             <div><dt>Sessions</dt><dd><strong>{stats.sessions.length}</strong></dd></div>
         </dl>
 
@@ -97,13 +113,13 @@ function ExerciseDetail({ exercise, period, showAllTime, metric, setMetric, open
             <div className="stats-section-head">
                 <h3 id="stats-progress-title">Progress</h3>
                 <div className="metric-toggle" role="group" aria-label="Progress metric">
-                    {METRICS[exercise.mode].map((option, index) => <button type="button" key={option.label} className={metric === index ? 'active' : ''} aria-pressed={metric === index} onClick={() => setMetric(index as 0 | 1)}>{option.label}</button>)}
+                    {metrics.map((option, index) => <button type="button" key={option.label} className={chart === option ? 'active' : ''} aria-pressed={chart === option} onClick={() => setMetric(index)}>{option.label}</button>)}
                 </div>
             </div>
             {stats.sessions.length === 0
                 ? <div className="stats-chart-empty"><p>No sessions in the {PERIOD_NAMES[period]}.</p><span>Last logged {formatDate(exercise.lastDate)}.</span>{period !== 'All' && <button type="button" onClick={showAllTime}>Show all time</button>}</div>
                 : points.length === 0
-                    ? <div className="stats-chart-empty"><p>No loaded sets in this period.</p></div>
+                    ? <div className="stats-chart-empty"><p>No sets for this metric in this period.</p></div>
                     : <ProgressChart points={points} start={stats.start} end={chartEnd > end ? chartEnd : end} format={chart.format} label={`${chart.label} by session, ${PERIOD_NAMES[period]}`} />}
         </section>
 
@@ -116,12 +132,12 @@ function ExerciseDetail({ exercise, period, showAllTime, metric, setMetric, open
             <h3 id="stats-sessions-title">Recent sessions</h3>
             {stats.sessions.length === 0 ? <p className="stats-sessions-empty">No sessions in this period.</p> : <div className="stats-table-scroll">
                 <table>
-                    <thead><tr><th scope="col">Date</th><th scope="col">Top set</th><th scope="col">Sets</th><th scope="col">{load ? 'Volume' : 'Reps'}</th></tr></thead>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Top set</th><th scope="col">Sets</th><th scope="col">{load ? 'Volume' : timed ? 'Time' : 'Reps'}</th></tr></thead>
                     <tbody>{[...stats.sessions].reverse().map(session => <tr key={session.id}>
                         <td>{formatDate(session.date)}</td>
                         <td>{formatSet(session.topSet)}</td>
                         <td>{session.sets}</td>
-                        <td>{load ? session.volume === null ? '—' : formatKg(Math.round(session.volume), 0) : session.reps.toLocaleString()}</td>
+                        <td>{load ? session.volume === null ? '—' : formatKg(Math.round(session.volume), 0) : timed && session.seconds ? seconds(session.seconds) : reps(session.reps)}</td>
                     </tr>)}</tbody>
                 </table>
             </div>}

@@ -66,6 +66,32 @@
 .workout-session .session-superset>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
 .workout-session .session-add-warmup{display:block;min-height:40px;margin:6px 0 8px;padding:6px 0;border:0;background:transparent;color:var(--accent-dark);font-size:13px;font-weight:650;cursor:pointer}
 .workout-session .session-set-row>input:not([type=checkbox]){width:100%;min-width:0;height:44px;padding:8px 3px;border:1px solid var(--border);border-radius:6px;background:var(--field,var(--bg));color:var(--text);font-size:18px;line-height:1.2;text-align:center;font-variant-numeric:tabular-nums;box-shadow:none;scroll-margin-block:140px}
+.workout-session .session-bodyweight { margin: 10px 0 0; font-size: 14px; font-weight: 600; color: var(--muted) }
+.workout-session .session-load-mode,
+.workout-session .session-adjustment input {
+    min-width: 0;
+    width: 100%;
+    height: 44px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    background: var(--field,var(--bg));
+    text-align: center;
+    font-size: 16px;
+}
+.workout-session .session-adjustment {
+    grid-column: 2 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    font-size: 13px;
+    color: var(--muted);
+}
+.workout-session .session-adjustment label { display: flex; flex: 1; gap: 8px; align-items: center; white-space: nowrap }
+.workout-session .session-adjustment input { flex: 1; min-width: 56px }
+.workout-session .session-hold-load { color: var(--muted); font-size: 14px }
 .workout-session .session-set-row>input::placeholder{color:var(--muted);opacity:.65}
 .workout-session .session-set-row>input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
 .workout-session .session-set-check{appearance:none;-webkit-appearance:none;display:grid;place-content:center;width:27px;height:27px;margin:0 auto;padding:0;border:1.5px solid var(--muted);border-radius:7px;cursor:pointer;background:transparent;accent-color:var(--accent)}

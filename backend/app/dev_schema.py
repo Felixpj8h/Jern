@@ -16,6 +16,8 @@ def upgrade_local_database() -> None:
     Base.metadata.create_all(database.engine)
     with database.engine.begin() as connection:
         columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(workouts)")}
+        if "body_weight" not in columns:
+            connection.exec_driver_sql("ALTER TABLE workouts ADD COLUMN body_weight FLOAT")
         if "revision" not in columns:
             connection.exec_driver_sql("ALTER TABLE workouts ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
         if "last_writer_id" not in columns:
@@ -31,6 +33,8 @@ def upgrade_local_database() -> None:
     # Lightweight backwards-compatible migration for existing local SQLite files.
     with database.engine.begin() as connection:
         columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(routine_exercises)")}
+        if "target_seconds" not in columns:
+            connection.exec_driver_sql("ALTER TABLE routine_exercises ADD COLUMN target_seconds INTEGER")
         if "target_reps_min" not in columns:
             connection.exec_driver_sql("ALTER TABLE routine_exercises ADD COLUMN target_reps_min INTEGER")
         if "target_reps_max" not in columns:
@@ -65,12 +69,16 @@ def upgrade_local_database() -> None:
             connection.exec_driver_sql("ALTER TABLE workout_exercises ADD COLUMN rest_seconds INTEGER DEFAULT 90")
         if "superset_id" not in workout_exercise_columns:
             connection.exec_driver_sql("ALTER TABLE workout_exercises ADD COLUMN superset_id VARCHAR(40)")
+        if "tracking" not in workout_exercise_columns:
+            connection.exec_driver_sql("ALTER TABLE workout_exercises ADD COLUMN tracking VARCHAR(12)")
         if "substituted_from" not in workout_exercise_columns:
             connection.exec_driver_sql("ALTER TABLE workout_exercises ADD COLUMN substituted_from JSON")
         for column in ("target_reps_min", "target_reps_max"):
             if column not in workout_exercise_columns:
                 connection.exec_driver_sql(f"ALTER TABLE workout_exercises ADD COLUMN {column} INTEGER")
         workout_set_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(workout_sets)")}
+        if "calisthenics" not in workout_set_columns:
+            connection.exec_driver_sql("ALTER TABLE workout_sets ADD COLUMN calisthenics JSON")
         if "exertion" not in workout_set_columns:
             connection.exec_driver_sql("ALTER TABLE workout_sets ADD COLUMN exertion FLOAT")
         if "completed" not in workout_set_columns:

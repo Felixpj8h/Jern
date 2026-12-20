@@ -1,6 +1,6 @@
 import { demoApi } from '../demo/api';
 import { useOutsideDismiss } from '../../shared/ui/useOutsideDismiss';
-import type { Folder, Routine } from '../routines/types';
+import { isRoutineFolder, type RoutineGroup, type Routine } from '../routines/types';
 import type { Workout } from '../workout/types';
 import type { CalendarMonth, LoadCalendarMonth, CalendarDay, RefreshWorkoutData } from './types';
 import { useState, useEffect, useRef } from 'react';
@@ -26,7 +26,7 @@ type WorkoutDrag = {
     holdTimer?: number;
 };
 
-export function TrainingCalendar({ folders, history, months, loadMonth, start, repeatWorkout, viewWorkout, editWorkout, addNote, onWorkoutSaved, readOnly = false }: { onWorkoutSaved: RefreshWorkoutData; readOnly?: boolean; folders: Folder[]; history: Workout[]; months: Record<string, CalendarMonth>; loadMonth: LoadCalendarMonth; start: (routine: Routine) => Promise<void>; repeatWorkout: (workout: Workout) => Promise<void>; viewWorkout: (workout: Workout) => void; editWorkout: (workout: Workout) => void; addNote: (workout: Workout) => void }) {
+export function TrainingCalendar({ folders, history, months, loadMonth, start, repeatWorkout, viewWorkout, editWorkout, addNote, onWorkoutSaved, readOnly = false }: { onWorkoutSaved: RefreshWorkoutData; readOnly?: boolean; folders: RoutineGroup[]; history: Workout[]; months: Record<string, CalendarMonth>; loadMonth: LoadCalendarMonth; start: (routine: Routine) => Promise<void>; repeatWorkout: (workout: Workout) => Promise<void>; viewWorkout: (workout: Workout) => void; editWorkout: (workout: Workout) => void; addNote: (workout: Workout) => void }) {
     const [draggedDate, setDraggedDate] = useState<string | null>(null);
     const [dropDate, setDropDate] = useState<string | null>(null);
     const [moving, setMoving] = useState(false);
@@ -194,7 +194,7 @@ export function TrainingCalendar({ folders, history, months, loadMonth, start, r
     };
     return <section className="training-calendar">
         {scheduleDate && !readOnly && <ScheduleWorkoutDialog date={scheduleDate} folders={folders} initialRoutine={chosenRoutine} loadMonth={loadMonth} close={() => setScheduleDate(null)}/>}
-        {plannedEdit && <RoutineEditor readOnly={readOnly} routine={plannedEdit} folders={folders} close={() => setPlannedEdit(null)} done={async () => { await loadMonth(month.getFullYear(), monthNumber, true); setPlannedEdit(null); }}/>}
+        {plannedEdit && <RoutineEditor readOnly={readOnly} routine={plannedEdit} folders={folders.filter(isRoutineFolder)} close={() => setPlannedEdit(null)} done={async () => { await loadMonth(month.getFullYear(), monthNumber, true); setPlannedEdit(null); }}/>}
         <header className="training-calendar-header"><h1>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h1><div className="training-calendar-tools"><button className="calendar-icon-button previous" aria-label="Previous month" onClick={() => changeMonth(-1)}>‹</button><button className="calendar-icon-button next" aria-label="Next month" onClick={() => changeMonth(1)}>›</button><select aria-label="Routine" value={chosenRoutine} onChange={event => setChosenRoutine(event.target.value)}><option value="">{plan?.name.replace(/\\s+Program$/i, '') ?? 'Choose a routine'}</option>{routines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button disabled={readOnly} className="calendar-plan-button" onClick={() => setEditing(value => !value)}>{editing ? 'Close plan' : 'Plan week'}</button><div className="calendar-menu-wrap" ref={menuRoot}><button className="calendar-icon-button calendar-menu-button" aria-label="Calendar options" aria-expanded={menuOpen} onClick={() => setMenuOpen(value => !value)}>⋯</button>{menuOpen && <div className="calendar-menu"><label className="calendar-menu-routine"><span>Routine</span><select aria-label="Routine filter" value={chosenRoutine} onChange={event => setChosenRoutine(event.target.value)}><option value="">{plan?.name.replace(/\\s+Program$/i, '') ?? 'All routines'}</option>{routines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button onClick={() => { setSelected(today()); setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); setMenuOpen(false); }}>Go to today</button><button disabled={readOnly} onClick={() => { setEditing(true); setMenuOpen(false); }}>Edit weekly plan</button>{!readOnly && <button onClick={() => { setManageLabels(true); setMenuOpen(false); }}>Manage labels</button>}</div>}</div></div></header>
         {moveMessage && <p className="calendar-move-status" role="status">{moveMessage}</p>}
         {editing && <div className="week-planner-backdrop" aria-hidden="true"/>}

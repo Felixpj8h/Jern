@@ -11,6 +11,13 @@ import { HistoryAnalysis } from './HistoryAnalysis';
 import { duration } from '../../shared/lib/format';
 import { DashboardIcon } from '../dashboard/overview/DashboardIcon';
 
+function exerciseTotal(item: Workout['exercises'][number], checkedOnly: boolean) {
+    const sets = workingSets(item.sets, checkedOnly);
+    if (item.tracking === 'hold') return `${sets.reduce((sum, set) => sum + (set.calisthenics?.seconds ?? 0), 0)} s`;
+    if (item.tracking) return `${sets.reduce((sum, set) => sum + set.reps, 0)} reps`;
+    return `${sets.reduce((sum, set) => sum + set.weight * set.reps, 0).toLocaleString()} kg`;
+}
+
 export function History({ data, edit, refresh, note, repeat, readOnly = false, pagination }: { pagination?: { q: string; month: string; months: string[]; total: number; volume: number; busy: boolean; more: boolean; filter: (query: string, month: string) => void; loadMore: () => void }; data: Workout[]; edit: (x: Workout) => void; refresh: () => Promise<void>; note: (s: string) => void; repeat?: (x: Workout) => Promise<void>; readOnly?: boolean }) {
     const [selectedId, setSelectedId] = useState<number | null>(null), [detailOpen, setDetailOpen] = useState(false), [query, setQuery] = useState(pagination?.q ?? ''), [month, setMonth] = useState(pagination?.month ?? 'all'), [view, setView] = useState<'sessions' | 'analysis'>('sessions'), [optimisticallyDeleted, setOptimisticallyDeleted] = useState<Set<number>>(() => new Set());
     const filter = useRef(pagination?.filter);
@@ -131,7 +138,7 @@ export function History({ data, edit, refresh, note, repeat, readOnly = false, p
                     {selected.exercises.map((item, i) => <li className="history-exercise" key={`${item.name}-${i}`}>
                         <span className="history-exercise-index">{i + 1}</span>
                         <div><b>{item.name}</b>{!showSetDetails && <small>{loggedSets(item.sets, tracksCompletion(selected)).map(formatLoggedSet).join(' · ') || 'No completed sets'}</small>}{showSetDetails && <div className="history-set-details">{loggedSets(item.sets, tracksCompletion(selected)).map((set, index) => <span key={index}><i>Set {index + 1}</i>{formatLoggedSet(set)}{set.exertion ? <em>RPE {set.exertion}</em> : null}</span>)}{item.note && <p>{item.note}</p>}</div>}</div>
-                        <span className="history-exercise-total"><b>{workingSets(item.sets, tracksCompletion(selected)).reduce((sum, set) => sum + set.weight * set.reps, 0).toLocaleString()} kg</b><small>{plural((item.sets ?? []).length, 'set')}</small></span>
+                        <span className="history-exercise-total"><b>{exerciseTotal(item, tracksCompletion(selected))}</b><small>{plural((item.sets ?? []).length, 'set')}</small></span>
                     </li>)}
                 </ol>
             </article>}

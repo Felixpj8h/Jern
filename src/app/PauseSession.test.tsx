@@ -5,13 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorkoutApp } from './WorkoutApp';
 import { api } from '../shared/api/client';
 import { ACTIVE_WORKOUT_KEY } from '../features/workout/session';
-import type { Folder, Routine } from '../features/routines/types';
+import type { RoutineGroup, Routine } from '../features/routines/types';
 import type { Workout } from '../features/workout/types';
 
 vi.mock('../shared/api/client', () => ({ api: vi.fn(), API: '/api/v1', pendingBackendWrites: 0, backendWriteFailed: false }));
 vi.mock('../features/coach/useCoachController', () => ({ useCoachController: () => ({ streaming: {} }) }));
 vi.mock('../features/dashboard/Dashboard', () => ({ Dashboard: ({ log }: { log: () => void }) => <><p>Dashboard content</p><button onClick={log}>Dashboard log workout</button></> }));
-vi.mock('../features/routines/Routines', () => ({ Routines: ({ folders, start }: { folders: Folder[]; start: (routine: Routine) => void }) => <>
+vi.mock('../features/routines/Routines', () => ({ Routines: ({ folders, start }: { folders: RoutineGroup[]; start: (routine: Routine) => void }) => <>
     <p>Routines content</p>
     {folders.flatMap(folder => folder.routines).map(routine => <button key={routine.id} onClick={() => start(routine)}>Start {routine.name}</button>)}
 </> }));
@@ -27,7 +27,7 @@ it('saves a paused session, allows navigation, and resumes the exact saved worko
         if (path === '/workouts/active') return [workout];
         if (path.startsWith('/calendar')) return { plan: null, days: [] };
         if (path === '/dashboard') return { weight_series: [], latest_weight: null };
-        if (path === '/folders' || path === '/workouts') return [];
+        if (path === '/folders?include_unfiled=true' || path === '/workouts') return [];
         return {};
     });
     render(<WorkoutApp user={{ name: 'Athlete', firstName: 'Athlete', email: 'athlete@example.com' }}/>);
@@ -52,13 +52,20 @@ it('saves a paused session, allows navigation, and resumes the exact saved worko
     expect(screen.getAllByRole('button', { name: 'Log workout' })).toHaveLength(2);
 });
 
-it.each(['dashboard', 'mobile', 'desktop'])('opens the chooser from %s even when today has a planned workout', async entry => {
+it.each([
+    { entry: 'dashboard', standalone: false },
+    { entry: 'mobile', standalone: false },
+    { entry: 'desktop', standalone: false },
+    { entry: 'desktop', standalone: true },
+])('opens the chooser from $entry with standalone=$standalone even when today has a planned workout', async ({ entry, standalone }) => {
     const date = new Date();
     const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     const planned = { id: 1, name: 'Planned legs', exercises: [{ exercise_id: 1, name: 'Squat', sets: [{ weight: 60, reps: 8 }] }] };
     const wanted = { id: 2, name: 'Wanted upper', exercises: [{ exercise_id: 2, name: 'Bench', sets: [{ weight: 40, reps: 8 }] }] };
     vi.mocked(api).mockImplementation(async (path, options) => {
-        if (path === '/folders') return [{ id: 1, name: 'My routine', routines: [planned, wanted] }];
+        if (path === '/folders?include_unfiled=true') return standalone
+            ? [{ id: null, name: 'Standalone workouts', routines: [{ ...wanted, folder_id: null }] }, { id: 1, name: 'My routine', routines: [planned] }]
+            : [{ id: 1, name: 'My routine', routines: [planned, wanted] }];
         if (path.startsWith('/calendar')) return { plan: null, days: [{ date: dateKey, routine_id: planned.id, status: 'planned' }] };
         if (path === '/dashboard') return { weight_series: [], latest_weight: null };
         if (path === '/workouts' || path === '/workouts/active') return [];
@@ -70,7 +77,11 @@ it.each(['dashboard', 'mobile', 'desktop'])('opens the chooser from %s even when
     if (entry === 'dashboard') fireEvent.click(screen.getByRole('button', {name:'Dashboard log workout'}));
     else fireEvent.click(screen.getAllByRole('button', {name:'Log workout'})[entry === 'desktop' ? 0 : 1]);
     await screen.findByRole('heading', {name:'Choose workout'});
-    expect(screen.getByRole('button', {name:/Planned legs/})).toBeTruthy();
+    if (standalone) {
+        expect(screen.getByRole('tab', { name: /Standalone workouts/, selected: true })).toBeTruthy();
+    } else {
+        expect(screen.getByRole('button', {name:/Planned legs/})).toBeTruthy();
+    }
     expect(screen.getByRole('button', {name:/Wanted upper/})).toBeTruthy();
     expect(vi.mocked(api).mock.calls.some(([path]) => path.includes('/start'))).toBe(false);
     fireEvent.click(screen.getByRole('button', {name:/Wanted upper/}));
@@ -139,7 +150,7 @@ it('keeps a delayed workout start attached to its originating routine', async ()
     let resolveStart!: (value: unknown) => void;
     const pending = new Promise(resolve => { resolveStart = resolve; });
     vi.mocked(api).mockImplementation(async (path) => {
-        if (path === '/folders') return [{ id: 1, name: 'Templates', routines: [squat, bench] }];
+        if (path === '/folders?include_unfiled=true') return [{ id: 1, name: 'Templates', routines: [squat, bench] }];
         if (path === '/routines/1/start') return pending;
         return baseResponse(path);
     });
@@ -359,7 +370,7 @@ function baseResponse(path: string) {
     if (path.startsWith('/calendar')) return { plan: null, days: [] };
     if (path === '/dashboard') return { weight_series: [], latest_weight: null };
     if (path === '/workouts/active') return [cancellationWorkout];
-    if (path === '/folders' || path === '/workouts') return [];
+    if (path === '/folders?include_unfiled=true' || path === '/workouts') return [];
     return {};
 }
 function clickCancelWorkout() {
@@ -395,7 +406,7 @@ it('waits for a new workout ID before cancelling it', async () => {
     let resolveStart!: (value: typeof cancellationWorkout) => void;
     const started = new Promise<typeof cancellationWorkout>(resolve => { resolveStart = resolve; });
     vi.mocked(api).mockImplementation(async (path, options) => {
-        if (path === '/folders') return [{ id: 1, name: 'Training', routines: [{ id: 2, name: 'Fullbody', exercises: [{ exercise_id: 7, name: 'Bench press', planned_sets: 1 }] }] }];
+        if (path === '/folders?include_unfiled=true') return [{ id: 1, name: 'Training', routines: [{ id: 2, name: 'Fullbody', exercises: [{ exercise_id: 7, name: 'Bench press', planned_sets: 1 }] }] }];
         if (path === '/routines/2/start') return started;
         if (path === '/workouts/active') return [];
         if (options?.method === 'DELETE') return { deleted: true };
