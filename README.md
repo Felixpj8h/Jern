@@ -1,5 +1,7 @@
 # Jern
 
+**Developed by:** [Felix Johannessen](https://felixjohannessen.no), Computer Science student at the University of Bergen.
+
 Jern is a self-hosted strength training tracker. Plan routines on a calendar,
 log sets from your phone, watch your progress, and ask an AI coach to review or
 rewrite your plan. Jern runs as a React app that you can install from the
